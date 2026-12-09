@@ -405,3 +405,11 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .h3pub{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.h3pub .up{margin:0}
 .h3pub .chk{display:flex;gap:10px;align-items:center;margin:0}.h3pub .chk input{width:auto;margin:0}
 .h3btns button{background:var(--card);color:var(--gold);border:1px solid var(--line);font-weight:600}
+
+/* Dossiê da obra */
+.dossecs{display:grid;gap:8px;margin:10px 0 14px}
+.dosx{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line,#24445f)}
+.dosx img{width:64px;height:64px;object-fit:cover;border-radius:8px;background:#fff1}
+.dosx>div:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dosx .acts{flex-wrap:wrap}
+.dosx button[disabled]{opacity:.35;pointer-events:none}
