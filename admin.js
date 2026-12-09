@@ -1329,7 +1329,7 @@ body.alt .pg.lt .ph{border-bottom:0;padding-bottom:0;margin-bottom:9mm;justify-c
 body.alt .pg.lt.fr .mk,body.alt .pg.lt.fr .wm{background:#0d2a40;padding:3.4mm 4.4mm;border-radius:3mm;box-sizing:content-box}
 body.alt .pg.lt .pf{left:0;right:0;bottom:0;height:13mm;padding:0 11mm;align-items:center;background:#0d2a40;color:#9db0c0}body.alt .pg.lt .pf .ft{display:none}body.alt .pg.lt .pf .fg{display:block}body.alt .pg.lt .pf .pn{color:#27e07f;font-size:9pt}
 body.alt .pg.lt .tag{background:#27e07f;color:#04231a}`;
-const a5Cover = titulo => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/capa-orcamento.jpg', location.href).href}" alt="Capa" onerror="this.remove()"></section>`;
+const a5Cover = (titulo, img = 'capa-orcamento.jpg') => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/' + img, location.href).href}" alt="Capa" onerror="this.remove()"></section>`;
 const alt = h => { let k = 0; return h.replace(/<section class="pg(?=[ "])/g, m => ++k % 2 === 0 ? m + ' lt' : m); };   // páginas pares = tema claro
 function obPdfHtml(row, d, model, cfg, logo) {
   const C = cfg.company, c = obCalc(d), full = model === 'premium', plan = obPlan(d), num = row.number ? `${row.number} · v${row.version}` : 'Rascunho', obra = d.obra, local = obra.local || '';
@@ -1478,7 +1478,7 @@ async function dosBuild() {
   const fr = `<section class="pg fr">${mark}<span class="tag">DOSSIÊ DA OBRA</span><h1>${esc(r.name)}</h1><div class="cv-sub">${esc(owners.map(o => o.name).join(' e ') || '')}${r.address ? (owners.length ? ' • ' : '') + esc(r.address) : ''}</div><div class="cv-meta">${info.map(([l, v]) => `<div><small>${l}</small><b>${esc(v)}</b></div>`).join('')}<div><small>Emitido em</small><b>${fmt(hoje)}</b></div></div>${foot(2)}</section>`;
   const toc = `<section class="pg">${hd}<h2>Sumário</h2><ol class="toc">${secs.map((s, i) => `<li><i>${String(i + 1).padStart(2, '0')}</i><span>${esc(s.title)}</span><em>${s.n}</em></li>`).join('')}</ol>${foot(3)}</section>`;
   let k = 4; const body = secs.map(s => s.pages.map((p, j) => `<section class="pg">${hd}<h2>${j === 0 ? '' : ''}${esc(s.title)}${s.pages.length > 1 ? ` <span class="mut" style="font-size:8pt;font-weight:500">(${j + 1}/${s.pages.length})</span>` : ''}</h2>${p}${foot(k++)}</section>`).join('')).join('');
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Dossiê — ${esc(r.name)}</title>${A5_FONT}<style>${DOS_CSS}</style></head><body>${a5Cover('Dossiê<br>da obra')}${fr}${toc}${body}</body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Dossiê — ${esc(r.name)}</title>${A5_FONT}<style>${DOS_CSS}</style></head><body>${a5Cover('Dossiê<br>da obra', 'capa-dossie.jpg')}${fr}${toc}${body}</body></html>`;
 }
 document.addEventListener('change', e => { const c = e.target.closest && e.target.closest('[data-dossel]'); if (!c || !S.dosSel) return; c.checked ? S.dosSel.add(c.dataset.dossel) : S.dosSel.delete(c.dataset.dossel); });
 document.addEventListener('click', async e => {
