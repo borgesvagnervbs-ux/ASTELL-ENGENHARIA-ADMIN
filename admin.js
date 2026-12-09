@@ -1399,6 +1399,14 @@ function dosCats(r, D) {   // mesma regra do app: sem orçamento geral não há 
   const rows = [...own.map(b => ({ name: b.category, plan: eff(b), auto: false })), ...rest.map(n => ({ name: n, plan: share, auto: true }))].map(x => ({ ...x, spent: D.ex.filter(e => nz(e.category) === nz(x.name)).reduce((a, e) => a + Number(e.amount), 0) }));
   return { B, rows: B > 0 ? rows : rows.map(x => ({ ...x, plan: 0 })).filter(x => x.spent > 0) };
 }
+async function dosErr(error) {   // diz POR QUE a função falhou (não publicada, sem login, chave do Gemini, limite…)
+  let st = 0, body = null; try { const c = error.context; st = c.status || 0; const t = await c.text(); try { body = JSON.parse(t); } catch { body = { raw: t }; } } catch { /* sem resposta */ }
+  const m = body && (body.error || body.message || body.msg || body.raw) ? String(body.error || body.message || body.msg || body.raw).slice(0, 200) : '';
+  if (!st) return 'Não consegui falar com a função dossier-write. Ela foi publicada no Supabase com esse nome exato? (' + (error.message || 'sem resposta') + ')';
+  if (st === 404) return 'A função dossier-write não foi encontrada no Supabase. Publique-a em Edge Functions com esse nome exato.';
+  if (st === 401) return m && /equipe/i.test(m) ? m : 'O Supabase recusou o acesso (401). Saia do painel, entre de novo e tente outra vez.';
+  return (m || 'Erro desconhecido') + ' [código ' + st + ']';
+}
 async function dosFacts(kind) {   // só fatos da obra (sem dados pessoais além do nome) — a IA redige em cima disto
   const r = S.cur, D = await dosLoad(r.id), owners = (S.ownersByRes && S.ownersByRes[r.id]) || [], f = { obra: r.name, endereco: r.address || undefined, area_construida_m2: r.area_m2 || undefined, pavimentos: r.floors || undefined, sistema_construtivo: r.build_system || undefined, inicio_da_obra: r.start_date || undefined, entrega_prevista: r.delivery_date || undefined };
   if (kind === 'apresentacao') return { ...f, proprietarios: owners.map(o => o.name) };
@@ -1458,7 +1466,7 @@ document.addEventListener('click', async e => {
     if (act === 'savetxt') { await put(b.dataset.kind, { body: $('#dostx-' + b.dataset.kind).value.trim() }); return toast('Texto salvo.'); }
     if (act === 'ai') { const k = b.dataset.kind, ta = $('#dostx-' + k); if (ta.value.trim() && !await ask('Substituir o texto atual pela sugestão da IA?', 'Substituir')) return; b.disabled = true; const old = b.textContent; b.textContent = 'Escrevendo…';
       try { const dados = await dosFacts(k), { data: out, error } = await sb.functions.invoke('dossier-write', { body: { section: k, dados } });
-        if (error) { let msg = 'Não foi possível gerar o texto agora.'; try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch { } throw new Error(msg); }
+        if (error) throw new Error(await dosErr(error));
         if (!out || !out.text) throw new Error('A IA não devolveu texto.'); ta.value = out.text; toast('Sugestão pronta. Revise e clique em “Salvar texto”.'); } finally { b.disabled = false; b.textContent = old; } return; }
     if (act === 'apimg') { const f = $('#dosapf').files[0]; if (!f) return toast('Escolha a imagem.', 1); toast('Enviando a imagem…'); const j = await cldPost(f, 'astell-home/dossie'); await put('apresentacao', { image_url: j.secure_url }); toast('Imagem salva.'); return dossieAdmin(rid); }
     if (act === 'apimgdel') { await put('apresentacao', { image_url: null }); return dossieAdmin(rid); }
