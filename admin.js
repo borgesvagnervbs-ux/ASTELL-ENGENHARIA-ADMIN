@@ -1311,12 +1311,31 @@ table{width:100%;border-collapse:collapse}tr{break-inside:avoid}td,th{padding:1.
 
 // dossiê em A4: mesma identidade, folha 210x297 mm; o conteúdo é ampliado (zoom) para ocupar a folha maior
 const DOS_CSS = OB_CSS + `@page{size:210mm 297mm;margin:0}.pg{width:210mm;min-height:297mm;padding:15mm 15mm 22mm}.pg:not(.cover)>*:not(.pf){zoom:1.3}.pf{left:15mm;right:50mm;bottom:9mm;font-size:7.4pt}.pg:before{width:95mm;height:95mm;right:-36mm;top:-28mm}.pg:after{width:80mm;height:9mm}.cover{padding:0;height:297mm}.cvfb{left:17mm;top:20mm;right:17mm}.cvfb b{font-size:30pt}.cvfb span{font-size:11pt}.cvfb h1{margin-top:36mm;font-size:33pt}`;
+
+// orçamento: páginas alternadas escura (capa) / clara / escura / clara… — marca d'água "A", pílula no topo e rodapé azul-marinho nas claras
+const svgA = c => "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 130'%3E%3Cpath d='M12 108 L52 18 L104 126' fill='none' stroke='%23" + c + "' stroke-width='13' stroke-linejoin='round'/%3E%3Crect x='46' y='100' width='80' height='13' fill='%23" + c + "'/%3E%3C/svg%3E\")";
+const OB_ALT = `body.alt .pg:before{content:"";position:absolute;right:-26mm;top:30mm;width:104mm;height:112mm;transform:none;background:${svgA('0f2943')} no-repeat center/contain;pointer-events:none;z-index:0}body.alt .cover:before{display:none}body.alt .pg:not(.cover)>*:not(.pf){position:relative;z-index:1}
+.fg{display:none}.fg img{max-height:7mm;max-width:34mm;display:block}.fg b{color:#fff;letter-spacing:.2em;font-size:8pt}
+body.alt .pg.lt{--bg2:#ffffff;--bg3:#e1e9f1;--ln:#d3deea;--tx:#0d2238;--mu:#5b6f82;--gr:#0c9c53;background:#f2f5f9;color:#0d2238}
+body.alt .pg.lt:before{background-image:${svgA('e4eaf1')}}body.alt .pg.lt:after{display:none}
+body.alt .pg.lt h2,body.alt .pg.lt h1,body.alt .pg.lt .kpi b,body.alt .pg.lt .card3 b,body.alt .pg.lt .box h3,body.alt .pg.lt .bi b,body.alt .pg.lt .note b,body.alt .pg.lt .sig b,body.alt .pg.lt .cv-meta b,body.alt .pg.lt .toc span,body.alt .pg.lt .inv tr.tot td,body.alt .pg.lt .stg h3{color:#0d2238}
+body.alt .pg.lt h2 i,body.alt .pg.lt .stg h3 i{color:#0c9c53}
+body.alt .pg.lt p,body.alt .pg.lt .lead,body.alt .pg.lt .note,body.alt .pg.lt .box li,body.alt .pg.lt .box,body.alt .pg.lt td{color:#27394b}
+body.alt .pg.lt .mut,body.alt .pg.lt .stg small,body.alt .pg.lt .kv td:first-child{color:#5b6f82}
+body.alt .pg.lt td[style*="27e07f"]{color:#0c9c53!important}
+body.alt .pg.lt .kpi,body.alt .pg.lt .card3,body.alt .pg.lt .box,body.alt .pg.lt .price,body.alt .pg.lt .note{box-shadow:0 .4mm 1.6mm #0d223812}
+body.alt .pg.lt .kv tr:nth-child(odd){background:#fff}body.alt .pg.lt .inv tr.tot td{background:#dbe6f0}body.alt .pg.lt .price b{color:#0c9c53}
+body.alt .pg.lt .ph{border-bottom:0;padding-bottom:0;margin-bottom:9mm;justify-content:flex-start}body.alt .pg.lt .ph img,body.alt .pg.lt .ph b{display:none}body.alt .pg.lt .ph span{display:inline-block;background:#27e07f;color:#04231a;font-weight:800;letter-spacing:.2em;font-size:6.4pt;padding:1.6mm 3.6mm;border-radius:6mm}
+body.alt .pg.lt.fr .mk,body.alt .pg.lt.fr .wm{background:#0d2a40;padding:3.4mm 4.4mm;border-radius:3mm;box-sizing:content-box}
+body.alt .pg.lt .pf{left:0;right:0;bottom:0;height:13mm;padding:0 11mm;align-items:center;background:#0d2a40;color:#9db0c0}body.alt .pg.lt .pf .ft{display:none}body.alt .pg.lt .pf .fg{display:block}body.alt .pg.lt .pf .pn{color:#27e07f;font-size:9pt}
+body.alt .pg.lt .tag{background:#27e07f;color:#04231a}`;
 const a5Cover = titulo => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/capa-orcamento.jpg', location.href).href}" alt="Capa" onerror="this.remove()"></section>`;
+const alt = h => { let k = 0; return h.replace(/<section class="pg(?=[ "])/g, m => ++k % 2 === 0 ? m + ' lt' : m); };   // páginas pares = tema claro
 function obPdfHtml(row, d, model, cfg, logo) {
   const C = cfg.company, c = obCalc(d), full = model === 'premium', plan = obPlan(d), num = row.number ? `${row.number} · v${row.version}` : 'Rascunho', obra = d.obra, local = obra.local || '';
   const stg = d.stages.map((s, i) => ({ s, i })).filter(x => obStageDirect(x.s) > 0), days = Math.round(pn(d.duration_days)) || plan.total;
   const mark = logo ? `<img class="mk" src="${esc(cld(logo, 500))}" alt="Astell">` : `<span class="wm">ASTELL®<small>ENGENHARIA</small></span>`, small = logo ? `<img src="${esc(cld(logo, 300))}" alt="">` : '<b>ASTELL</b>';
-  let pageNo = 2, secN = 0; const pages = [], foot = () => `<div class="pf"><span>${esc(C.name || 'Astell Engenharia')} · ${esc(num)}</span><span class="pn">${String(pageNo).padStart(2, '0')}</span></div>`;
+  let pageNo = 2, secN = 0; const pages = [], foot = () => `<div class="pf"><span class="ft">${esc(C.name || 'Astell Engenharia')} · ${esc(num)}</span><span class="fg">${small}</span><span class="pn">${String(pageNo).padStart(2, '0')}</span></div>`;
   const page = (title, inner, k) => { pageNo++; const kk = k ? String(++secN).padStart(2, '0') : ''; return `<section class="pg"><div class="ph">${small}<span>PROPOSTA COMERCIAL · ${esc(num)}</span></div><h2>${kk ? `<i>${kk}</i> | ` : ''}${title}</h2>${inner}${foot()}</section>`; };
   const kv = rows => `<table class="kv"><tbody>${rows.filter(r => r[1] !== '' && r[1] != null).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table>`;
   const area = pn(obra.area_built), au = pn(obra.area_useful), m2 = n => obNum(n) + ' m²', li = t => obLines(t).map(x => `<li>${esc(x)}</li>`).join('');
@@ -1361,7 +1380,7 @@ function obPdfHtml(row, d, model, cfg, logo) {
     ...scopeSum.map((ch, n) => page(`Escopo resumido${scopeSum.length > 1 ? ` (${n + 1}/${scopeSum.length})` : ''}`, `<table class="inv"><tbody>${ch.join('')}</tbody></table>`, n === 0 ? 1 : 0)), page('Responsabilidades', three, 1),
     page('Condições comerciais', cond + `<h3>Garantias</h3><p>${esc(d.warranty)}</p>`, 1),
     page('Aceite', sign + `<p class="mut" style="margin-top:10mm;font-size:7.6pt">${esc(where)}${contacts ? '<br>' + contacts : ''}</p>`, 1)].join('');
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(num)} — ${esc(d.client.name)} — ${esc(C.name || 'Astell')}</title>${A5_FONT}<style>${OB_CSS}</style></head><body>${out}</body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(num)} — ${esc(d.client.name)} — ${esc(C.name || 'Astell')}</title>${A5_FONT}<style>${OB_CSS}${OB_ALT}</style></head><body class="alt">${alt(out)}</body></html>`;
 }
 
 
