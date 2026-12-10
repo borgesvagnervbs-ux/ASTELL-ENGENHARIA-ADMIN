@@ -420,3 +420,9 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .viascn .obbadge{padding:2px 6px;font-size:.68rem}
 .viavers{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.viavers button{min-height:36px;padding:0 12px;border-radius:18px;background:transparent;border:1px solid var(--line);color:inherit}.viavers button.on{border-color:var(--green,#27e07f);color:var(--green,#27e07f)}
 .viarisk td,.viarisk th{vertical-align:top;font-size:.86rem}.viarisk td:nth-child(n+2){white-space:nowrap}.viarisk td small,.viarisk .mute{font-size:.8rem}
+.viachk{display:flex;align-items:center;gap:8px;margin:8px 0 0;font-size:.9rem;color:var(--mu,#9db0c0)}.viachk input{width:20px;height:20px;margin:0}
+.viacmp th,.viacmp td{padding:8px 6px;vertical-align:top}.viacmp td:first-child,.viacmp th:first-child{position:sticky;left:0;background:var(--card,#0f2236);min-width:112px;font-size:.84rem;z-index:1}.viacmp th.r,.viacmp td.r{min-width:112px}
+.viacmp td.viabest{color:#27e07f;font-weight:700}.viacmp td.viaworst{color:#ff8a8a}
+.vb2c{display:grid;grid-template-columns:minmax(80px,32%) 1fr 64px;align-items:center;gap:8px;padding:6px 0;font-size:.9rem}.vb2c i{display:block;height:9px;border-radius:5px}.vb2c i.pos{background:#1fa855cc}.vb2c i.neg{background:#dc2626aa}.vb2c b{text-align:right}
+.btnlike{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);text-decoration:none;color:inherit}
+.viacmp th a{color:#27e07f;text-decoration:none;font-weight:700}

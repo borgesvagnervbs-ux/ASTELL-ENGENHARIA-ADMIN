@@ -179,6 +179,44 @@ async function viaPdfHtml() {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Estudo de viabilidade — ${esc(nome)}</title>${A5_FONT}<style>${DOS_CSS}${OB_ALT}${VIA_PDF_CSS}body.alt .pg:before{width:140mm;height:150mm;top:44mm;right:-34mm}</style></head><body class="alt">${alt(cover + fr + pages.join(''))}</body></html>`;
 }
 
+
+// ----- comparação entre estudos (tudo calculado no navegador, sem IA)
+function viaCmpBar() {
+  const el = $('#viacmpbar'); if (!el) return; const n = (S.viaCmp || new Set()).size;
+  el.innerHTML = n >= 2 ? `<a class="newreq viacmpgo" href="#via/compare">Comparar ${Math.min(n, 4)} estudos${n > 4 ? ' (máx. 4)' : ''}</a>` : n === 1 ? '<p class="mute">Marque mais um estudo para comparar (de 2 a 4).</p>' : '';
+}
+async function viaCompare() {
+  const ids = [...(S.viaCmp || [])].slice(0, 4);
+  if (ids.length < 2) { view.innerHTML = head('Comparar', null) + '<p class="empty">Marque de 2 a 4 estudos na lista para compará-los.</p><a class="newreq" href="#via">Voltar à lista</a>'; return; }
+  const [a, b] = await Promise.all([sb.from('viability_studies').select('*').in('id', ids), sb.from('viability_results').select('study_id,version,verdict,ai,created_at').in('study_id', ids).order('version', { ascending: false })]);
+  if (a.error) throw a.error;
+  const rows = ids.map(id => (a.data || []).find(r => r.id === id)).filter(Boolean), last = {}; (b.data || []).forEach(x => { if (!last[x.study_id]) last[x.study_id] = x; });
+  const E = rows.map(r => { const d = viaFromRow(r), c = viaCalc(d), pes = viaVar(d, d.scn.pes), ot = viaVar(d, d.scn.opt), be = viaMinRev(c, 0), ai = last[r.id], hi = ai && ai.ai ? (ai.ai.riscos || []).filter(x => x.probabilidade === 'Alta' || x.impacto === 'Alto').length : null;
+    return { r, d, c, pes, ot, fall: be && c.rev > 0 ? (c.rev - be) / c.rev * 100 : null, ai, hi, area: pn(d.tec.area_built), months: pn(d.tec.months) }; });
+  const money = x => x ? obBrl(x) : '—', per = (x, y) => y > 0 ? obBrl(x / y) : '—';
+  // [rótulo, valor numérico (para destacar), texto exibido, 'high' = maior é melhor | 'low' = menor é melhor | null = só informativo]
+  const R = [
+    ['Receita prevista', E.map(e => e.c.rev), E.map(e => money(e.c.rev)), 'high'], ['Custo total', E.map(e => e.c.total), E.map(e => money(e.c.total)), 'low'], ['Resultado estimado', E.map(e => e.c.result), E.map(e => obBrl(e.c.result)), 'high'],
+    ['Margem estimada', E.map(e => e.c.margin), E.map(e => obPct(e.c.margin)), 'high'], ['Margem no cenário pessimista', E.map(e => e.pes.margin), E.map(e => obPct(e.pes.margin)), 'high'], ['Margem no cenário otimista', E.map(e => e.ot.margin), E.map(e => obPct(e.ot.margin)), null],
+    ['Queda de receita suportada', E.map(e => e.fall), E.map(e => e.fall == null ? '—' : obPct(e.fall)), 'high'], ['Resultado por mês de obra', E.map(e => e.c.monthly), E.map(e => e.c.monthly ? obBrl(e.c.monthly) : '—'), 'high'],
+    ['Custo por m²', E.map(e => e.c.cost_m2 || null), E.map(e => e.c.cost_m2 ? obBrl(e.c.cost_m2) : '—'), 'low'], ['Preço por m²', E.map(e => e.c.price_m2 || null), E.map(e => e.c.price_m2 ? obBrl(e.c.price_m2) : '—'), null],
+    ['Área construída', E.map(e => e.area || null), E.map(e => e.area ? obNum(e.area) + ' m²' : '—'), null], ['Prazo', E.map(e => e.months || null), E.map(e => e.months ? e.months + ' meses' : '—'), null],
+    ['Sistema / padrão', E.map(() => null), E.map(e => esc([e.d.tec.system, e.d.tec.padrao].filter(Boolean).join(' · ') || '—')), null]];
+  const best = (vals, mode) => { if (!mode) return {}; const v = vals.map((x, i) => [x, i]).filter(x => x[0] != null && isFinite(x[0])); if (v.length < 2) return {}; const mx = Math.max(...v.map(x => x[0])), mn = Math.min(...v.map(x => x[0])); if (mx === mn) return {}; const hi = mode === 'high'; const o = {}; v.forEach(([x, i]) => { if (x === (hi ? mx : mn)) o[i] = 'viabest'; else if (x === (hi ? mn : mx)) o[i] = 'viaworst'; }); return o; };
+  const fl = E.map(e => viaFlag(e.c)), mxm = Math.max(1, ...E.map(e => Math.abs(e.c.margin)));
+  const rank = [...E.keys()].sort((x, y) => E[y].c.margin - E[x].c.margin);
+  view.classList.add('wide');
+  view.innerHTML = crumbs([['Painel', '#res'], ['Viabilidade', '#via'], ['Comparar estudos']]) + `<div class="pagehead"><div><h2>Comparar estudos</h2><p class="mute">Os melhores valores aparecem em verde e os piores em vermelho, linha por linha.</p></div></div>
+  <div class="card obsec"><h3>Margem estimada</h3>${rank.map(i => `<div class="vb2c"><span>${esc(E[i].r.project_name)}</span><span><i class="${E[i].c.margin < 0 ? 'neg' : 'pos'}" style="width:${Math.max(3, Math.abs(E[i].c.margin) / mxm * 100)}%"></i></span><b>${obPct(E[i].c.margin)}</b></div>`).join('')}</div>
+  <div class="card obsec"><div class="viascnw"><table class="obtbl viacmp"><thead><tr><th></th>${E.map(e => `<th class="r"><a class="link" href="#via/${e.r.id}">${esc(e.r.project_name)}</a><small class="mute" style="display:block;font-weight:400">${esc(e.r.client_name || '')}</small></th>`).join('')}</tr></thead><tbody>
+  ${R.map(([l, v, t, m]) => { const bt = best(v, m); return `<tr><td>${l}</td>${t.map((x, i) => `<td class="r ${bt[i] || ''}">${x}</td>`).join('')}</tr>`; }).join('')}
+  <tr><td>Classificação pela margem</td>${fl.map(x => `<td class="r"><span class="obbadge ${x[1]}">${esc(x[0].split(' — ')[0])}</span></td>`).join('')}</tr>
+  <tr><td>Parecer da IA</td>${E.map(e => `<td class="r">${e.ai && e.ai.ai ? `<span class="obbadge ${(VIA_VER[e.ai.ai.veredito] || VIA_VER.revisar)[1]}">${(VIA_VER[e.ai.ai.veredito] || VIA_VER.revisar)[0]}</span><small class="mute" style="display:block">v${e.ai.version}</small>` : '<span class="mute">sem análise</span>'}</td>`).join('')}</tr>
+  <tr><td>Riscos altos (prob. ou impacto)</td>${E.map(e => `<td class="r">${e.hi == null ? '—' : e.hi}</td>`).join('')}</tr></tbody></table></div></div>
+  <div class="card obsec"><h3>Resumo</h3><p>${esc(E[rank[0]].r.project_name)} tem a maior margem (${obPct(E[rank[0]].c.margin)})${E.length > 1 ? ` e ${esc(E[rank[rank.length - 1]].r.project_name)} a menor (${obPct(E[rank[rank.length - 1]].c.margin)})` : ''}. ${E.some(e => e.ai == null || !e.ai.ai) ? 'Estudos sem análise de IA ficam sem parecer na comparação.' : ''} Em cada estudo, a margem no cenário pessimista mostra quanto o lucro suporta de imprevistos.</p></div>
+  <div class="obnav"><a class="ghost2 btnlike" href="#via">Voltar à lista</a></div>`;
+}
+
 // ----- importação de um orçamento do Gerador
 async function viaImport(id) {
   const o = S.via, cfg = await obCfg(), { data, error } = await sb.from('budgets').select('*').eq('id', id).single();
@@ -203,6 +241,7 @@ async function viaRender() {
   view.classList.toggle('wide', !!arg);
   try {
     if (!arg) return await viaList();
+    if (arg === 'compare') return await viaCompare();
     if (arg === 'new') { S.via = viaBlank(); return viaPaint(); }
     if (S.via && S.via.row.id === arg && S.via.dirty) return viaPaint();
     const { data, error } = await sb.from('viability_studies').select('*').eq('id', arg).single();
@@ -213,16 +252,19 @@ async function viaRender() {
     S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d, res: rs.data || [], sel: 0 }; viaPaint();
   } catch (e) { view.innerHTML = head('Viabilidade', null) + `<p class="empty">${esc(/viability_/.test(e.message || '') ? 'Rode o schema_v44.sql no Supabase para habilitar o módulo de Viabilidade.' : (e.message || 'Não foi possível carregar.'))}</p>`; }
 }
+function viaFromRow(r) { const d = viaBlank().d, sv = r.data || {}; ['ident', 'tec', 'fin', 'sim'].forEach(k => Object.assign(d[k], sv[k] || {})); if (sv.scn) VIA_SC.forEach(([k]) => Object.assign(d.scn[k], sv.scn[k] || {})); return d; }
 async function viaList() {
   const { data, error } = await sb.from('viability_studies').select('id,project_name,client_name,study_type,location,status,data,created_at,updated_at').order('updated_at', { ascending: false });
   if (error) throw error;
-  const cards = (data || []).map(r => { const d = viaBlank().d; ['ident', 'tec', 'fin'].forEach(k => Object.assign(d[k], (r.data || {})[k] || {})); const c = viaCalc(d), fl = viaFlag(c);
+  S.viaCmp = new Set([...(S.viaCmp || [])].filter(id => (data || []).some(r => r.id === id)));
+  const cards = (data || []).map(r => { const d = viaFromRow(r), c = viaCalc(d), fl = viaFlag(c);
     return `<div class="card obcard"><div class="obtop"><b>${esc(r.project_name)}</b><span class="obbadge ${VIA_ST_C[r.status] || ''}">${esc(r.status)}</span></div>
     <span class="mute meta">${esc(r.client_name || 'Sem cliente')} · ${esc(r.study_type || '')}${r.location ? ' · ' + esc(r.location) : ''}</span>
     <span class="mute meta">${c.has ? `Receita ${obBrl(c.rev)} · Custo ${obBrl(c.total)} · Margem ${obPct(c.margin)}` : 'Financeiro ainda não preenchido'}</span><span class="mute meta">${esc(fl[0])} · atualizado em ${fmt(r.updated_at)}</span>
-    <div class="acts"><a class="link" href="#via/${r.id}">Abrir</a><button type="button" class="link danger" data-viadel="${r.id}">Excluir</button></div></div>`; }).join('');
+    <label class="viachk"><input type="checkbox" data-viacmp="${r.id}"${S.viaCmp.has(r.id) ? ' checked' : ''}> Comparar</label><div class="acts"><a class="link" href="#via/${r.id}">Abrir</a><button type="button" class="link danger" data-viadel="${r.id}">Excluir</button></div></div>`; }).join('');
   view.innerHTML = head('Viabilidade', null) + `<div class="pagehead"><div><h2>Estudo de viabilidade</h2><p class="mute">Avalie uma oportunidade antes de fechar o orçamento: custos, margem e capital necessário.</p></div></div>
-    <a class="newreq" href="#via/new">+ Novo estudo</a><div class="cards">${cards || '<p class="empty">Nenhum estudo ainda. Crie o primeiro em “Novo estudo”.</p>'}</div>`;
+    <a class="newreq" href="#via/new">+ Novo estudo</a><div id="viacmpbar"></div><div class="cards">${cards || '<p class="empty">Nenhum estudo ainda. Crie o primeiro em “Novo estudo”.</p>'}</div>`;
+  viaCmpBar();
 }
 async function viaSave(quiet) {
   const o = S.via, i = o.d.ident;
@@ -293,7 +335,8 @@ document.addEventListener('input', e => {
   const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d)); if (S.via.step === 3) viaScnFill(S.via.d);
 });
 document.addEventListener('change', async e => {
-  const t = e.target; if (!t.dataset || !S.via) return;
+  const t = e.target; if (t && t.dataset && t.dataset.viacmp !== undefined) { S.viaCmp = S.viaCmp || new Set(); t.checked ? S.viaCmp.add(t.dataset.viacmp) : S.viaCmp.delete(t.dataset.viacmp); return viaCmpBar(); }
+  if (!t.dataset || !S.via) return;
   if (t.dataset.viaimp !== undefined) { if (t.value) await viaImport(t.value); else { S.via.row.budget_id = null; S.via.bud = null; S.via.dirty = true; viaPaint(); } return; }
   if (t.dataset.via !== undefined && t.tagName === 'SELECT') { setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; }
 });
