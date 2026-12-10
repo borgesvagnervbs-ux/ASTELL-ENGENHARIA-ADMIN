@@ -1,12 +1,12 @@
 // ASTELL VIABILITY — Estudo de viabilidade (painel admin). Etapa 1: cadastro em etapas, importação de um orçamento e indicadores calculados pelo sistema.
 // Carregado depois do admin.js (usa os mesmos helpers: S, sb, view, head, crumbs, esc, fmt, toast, ask, pn, r2, obBrl, obPct, obNum, obCalc, obBlank, obCfg, obMerge, setPath).
-const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Cenários', 'Resumo'];
+const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Cenários', 'Análise IA', 'Resumo'];
 const VIA_TIPOS = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Outro'];
 const VIA_ST_C = { 'Rascunho': 'ob-gray', 'Analisado': 'ob-ok', 'Arquivado': 'ob-gray' };
 
 const viaBlank = () => {
   const id = crypto.randomUUID();
-  return { row: { id, isNew: true, status: 'Rascunho', budget_id: null }, step: 0, dirty: false, bud: null,
+  return { row: { id, isNew: true, status: 'Rascunho', budget_id: null }, step: 0, dirty: false, bud: null, res: [], sel: 0,
     d: { ident: { project_name: '', client_name: '', study_type: VIA_TIPOS[0], location: '', owner: (S.profile && S.profile.name) || '', desc: '' },
       tec: { area_built: '', area_land: '', floors: '1', system: 'Steel Frame', padrao: 'Médio', months: '', terrain: '', special: '' },
       fin: { revenue: '', materials: '', labor: '', third: '', admin: '', taxes: '', contingency: '', capital: '' },
@@ -73,6 +73,60 @@ function viaStepScn(d) {
   <div class="card obsec"><h3>Equilíbrio e preço mínimo</h3><label>Margem desejada (%)<input data-via="sim.tgt" inputmode="decimal" value="${esc(d.sim.tgt)}"></label><div id="viabe">${viaBe(d)}</div></div>`;
 }
 
+
+// ----- análise com IA (Edge Function viability-analyze): a IA só interpreta os números calculados acima
+const VIA_VER = { viavel: ['Viável', 'ob-ok'], viavel_ressalvas: ['Viável com ressalvas', 'ob-warn'], revisar: ['Precisa de revisão', 'ob-warn'], inviavel: ['Inviável', 'ob-bad'] };
+const VIA_AV = { 'Favorável': 'ob-ok', 'Atenção': 'ob-warn', 'Desfavorável': 'ob-bad', 'Indefinida': 'ob-gray' }, VIA_LV = { Baixa: 'ob-ok', Baixo: 'ob-ok', 'Média': 'ob-warn', 'Médio': 'ob-warn', Alta: 'ob-bad', Alto: 'ob-bad' };
+function viaFacts(d) {
+  const c = viaCalc(d), i = d.ident, t = d.tec, tg = pn(d.sim.tgt), sc = {}, miss = [];
+  VIA_SC.forEach(([k, l]) => { const x = viaVar(d, d.scn[k]); sc[l] = { variacoes_pct: d.scn[k], receita: x.rev, custo_total: x.total, resultado: x.result, margem_pct: r2(x.margin) }; });
+  [[t.area_built, 'área construída'], [t.months, 'prazo da obra'], [t.terrain, 'condições do terreno'], [i.location, 'localização'], [d.fin.materials, 'custo de materiais'], [d.fin.labor, 'custo de mão de obra'], [d.fin.contingency, 'reserva de imprevistos'], [d.fin.capital, 'capital disponível']].forEach(([v, l]) => { if (!pn(v) && !String(v || '').trim()) miss.push(l); });
+  return { projeto: i.project_name, cliente: i.client_name || undefined, tipo: i.study_type, local: i.location || undefined, descricao: (i.desc || '').slice(0, 600) || undefined,
+    tecnica: { area_construida_m2: pn(t.area_built) || undefined, area_terreno_m2: pn(t.area_land) || undefined, pavimentos: t.floors, sistema: t.system, padrao: t.padrao, prazo_meses: pn(t.months) || undefined, terreno: t.terrain || undefined, observacoes: (t.special || '').slice(0, 600) || undefined },
+    financeiro: { receita: c.rev, materiais: pn(d.fin.materials), mao_de_obra: pn(d.fin.labor), terceirizados: pn(d.fin.third), administrativo_indiretos: c.adm, impostos_taxas: c.tax, reserva_imprevistos: c.cont, custo_total: c.total, resultado: c.result, margem_pct: r2(c.margin), custo_por_m2: c.cost_m2 || undefined, capital_disponivel: c.cap || undefined, saldo_capital: c.cap_gap },
+    classificacao_sistema: viaFlag(c)[0], cenarios: sc, sensibilidade_resultado_rs: Object.fromEntries(viaSens(d)), equilibrio_receita: viaMinRev(c, 0), margem_desejada_pct: tg, preco_minimo_margem_desejada: viaMinRev(c, tg),
+    origem: S.via.bud ? 'importado do orçamento ' + (S.via.bud.number || '') : 'digitado manualmente', campos_nao_preenchidos: miss };
+}
+const viaHash = o => { const t = JSON.stringify(o); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
+async function viaErr(error) {
+  let st = 0, body = null; try { const c = error.context; st = c.status || 0; const t = await c.text(); try { body = JSON.parse(t); } catch { body = { raw: t }; } } catch { /* sem resposta */ }
+  const m = body && (body.error || body.message || body.raw) ? String(body.error || body.message || body.raw).slice(0, 220) : '';
+  if (!st) return 'Não consegui falar com a função viability-analyze. Ela foi publicada no Supabase? (' + (error.message || 'sem resposta') + ')';
+  if (st === 404) return 'A função viability-analyze não foi encontrada no Supabase.';
+  if (st === 401) return m && /equipe/i.test(m) ? m : 'O Supabase recusou o acesso (401). Saia do painel, entre de novo e tente outra vez.';
+  return (m || 'Erro desconhecido') + ' [código ' + st + ']';
+}
+async function viaAnalyze(btn) {
+  const o = S.via, c = viaCalc(o.d); if (!c.has) return toast('Preencha a receita e os custos antes de analisar.', 1);
+  if (!(await viaSave(true))) return;
+  btn.disabled = true; const old = btn.textContent; btn.textContent = 'Analisando…';
+  try {
+    const facts = viaFacts(o.d), { data: out, error } = await sb.functions.invoke('viability-analyze', { body: { dados: facts } });
+    if (error) throw new Error(await viaErr(error)); if (!out || out.error || !out.analysis) throw new Error((out && out.error) || 'A IA não devolveu a análise.');
+    const ver = (o.res.reduce((m, x) => Math.max(m, x.version), 0)) + 1, row = { study_id: o.row.id, version: ver, calc: { hash: viaHash(facts), rev: c.rev, total: c.total, result: c.result, margin: r2(c.margin), classificacao: viaFlag(c)[0] }, ai: out.analysis, verdict: out.analysis.veredito, ai_model: out.model || null };
+    const ins = await sb.from('viability_results').insert(row).select().single(); if (ins.error) throw new Error('Não foi possível salvar a análise: ' + ins.error.message);
+    await sb.from('viability_studies').update({ status: 'Analisado', updated_at: new Date().toISOString() }).eq('id', o.row.id); o.row.status = 'Analisado';
+    o.res.unshift(ins.data || { ...row, created_at: new Date().toISOString() }); o.sel = 0; toast('Análise concluída (versão ' + ver + ').'); viaPaint();
+  } catch (e) { toast(e.message || 'Não foi possível analisar.', 1); btn.disabled = false; btn.textContent = old; }
+}
+const viaLv = v => `<span class="obbadge ${VIA_LV[v] || 'ob-gray'}">${esc(v)}</span>`;
+function viaAiView(r, d) {
+  const a = r.ai || {}, vd = VIA_VER[a.veredito] || VIA_VER.revisar, stale = r.calc && r.calc.hash && r.calc.hash !== viaHash(viaFacts(d)), sec = (t, x) => x ? `<div class="card obsec"><h3>${t} ${x.avaliacao ? `<span class="obbadge ${VIA_AV[x.avaliacao] || 'ob-gray'}">${esc(x.avaliacao)}</span>` : ''}</h3><p>${esc(x.texto || '')}</p>${x.itens && x.itens.length ? `<ul>${x.itens.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  return `${stale ? '<p class="notice">Os dados do estudo mudaram depois desta análise. Rode uma nova análise para atualizar o parecer.</p>' : ''}
+  <div class="card obsec"><h3>Parecer geral <span class="obbadge ${vd[1]}">${vd[0]}</span></h3><p>${esc(a.resumo || '')}</p>${r.calc ? `<p class="mute">Classificação do sistema pela margem: <b>${esc(r.calc.classificacao || '')}</b> (${obPct(r.calc.margin)}).</p>` : ''}</div>
+  ${sec('Viabilidade técnica', a.tecnica)}${sec('Viabilidade financeira', a.financeira)}${sec('Viabilidade comercial', a.comercial)}${sec('Aspectos legais e documentais <small class="mute">(a confirmar com a prefeitura e órgãos competentes)</small>', a.legal)}
+  ${(a.riscos || []).length ? `<div class="card obsec"><h3>Matriz de riscos</h3><div class="viascnw"><table class="obtbl viarisk"><thead><tr><th>Risco</th><th>Prob.</th><th>Impacto</th></tr></thead><tbody>${a.riscos.map(x => `<tr><td><b>${esc(x.risco)}</b><br><span class="mute">${esc(x.prevencao || '')}</span></td><td>${viaLv(x.probabilidade)}</td><td>${viaLv(x.impacto)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+  ${(a.recomendacoes || []).length ? `<div class="card obsec"><h3>Recomendações</h3><ol>${a.recomendacoes.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}
+  ${(a.faltando || []).length ? `<div class="card obsec"><h3>Informações que ainda faltam</h3><ul>${a.faltando.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+  <p class="mute">Análise de apoio à decisão gerada por IA${r.ai_model ? ' (' + esc(r.ai_model) + ')' : ''} em ${fmt(r.created_at)}, a partir dos números calculados pelo sistema. Não substitui a avaliação de engenheiros, arquitetos, contadores ou advogados.</p>`;
+}
+function viaStepAi(d) {
+  const o = S.via, c = viaCalc(d), res = o.res || [], sel = Math.min(o.sel || 0, Math.max(0, res.length - 1));
+  const btn = `<button type="button" class="obsave" data-viaai ${c.has ? '' : 'disabled'}>${res.length ? 'Analisar de novo (nova versão)' : 'Analisar com IA'}</button>`;
+  if (!res.length) return `<div class="card obsec"><h3>Análise com IA</h3><p class="mute">A IA lê os indicadores e os cenários deste estudo e escreve o parecer, a matriz de riscos e as recomendações. Ela não calcula nada: usa os números do sistema.</p>${c.has ? '' : '<p class="notice">Preencha a receita e os custos na etapa Financeiro para liberar a análise.</p>'}<p>${btn}</p></div>`;
+  return `<div class="card obsec"><h3>Análise com IA</h3><div class="viavers">${res.map((r, i) => `<button type="button" class="${i === sel ? 'on' : ''}" data-viaver="${i}">v${r.version} · ${fmt(r.created_at)}</button>`).join('')}</div><p>${btn}</p></div>${viaAiView(res[sel], d)}`;
+}
+
 // ----- importação de um orçamento do Gerador
 async function viaImport(id) {
   const o = S.via, cfg = await obCfg(), { data, error } = await sb.from('budgets').select('*').eq('id', id).single();
@@ -103,7 +157,8 @@ async function viaRender() {
     if (error || !data) { view.innerHTML = head('Viabilidade', null) + '<p class="empty">Estudo não encontrado.</p>'; return; }
     const d = viaBlank().d, sv = data.data || {};
     ['ident', 'tec', 'fin', 'sim'].forEach(k => Object.assign(d[k], sv[k] || {})); if (sv.scn) VIA_SC.forEach(([k]) => Object.assign(d.scn[k], sv.scn[k] || {}));
-    S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d }; viaPaint();
+    const rs = await sb.from('viability_results').select('*').eq('study_id', data.id).order('version', { ascending: false });
+    S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d, res: rs.data || [], sel: 0 }; viaPaint();
   } catch (e) { view.innerHTML = head('Viabilidade', null) + `<p class="empty">${esc(/viability_/.test(e.message || '') ? 'Rode o schema_v44.sql no Supabase para habilitar o módulo de Viabilidade.' : (e.message || 'Não foi possível carregar.'))}</p>`; }
 }
 async function viaList() {
@@ -165,8 +220,9 @@ async function viaStepHtml() {
       <label>Impostos, taxas e comissões${viaNum('fin.taxes', f.taxes)}</label><label>Reserva para imprevistos${viaNum('fin.contingency', f.contingency)}</label>
       <label class="s2">Capital disponível para iniciar (opcional)${viaNum('fin.capital', f.capital)}</label></div></div><div class="card obsec" id="viasum"><h3>Indicadores</h3>${viaSummary(c)}</div>`;
   if (o.step === 3) return viaStepScn(d);
+  if (o.step === 4) return viaStepAi(d);
   return `<div class="card obsec"><h3>${esc(i.project_name || 'Estudo sem nome')}</h3><p class="mute">${esc(i.client_name || 'Sem cliente')} · ${esc(i.study_type || '')}${i.location ? ' · ' + esc(i.location) : ''}${pn(t.area_built) ? ' · ' + obNum(pn(t.area_built)) + ' m²' : ''}${t.system ? ' · ' + esc(t.system) : ''}${pn(t.months) ? ' · ' + pn(t.months) + ' meses' : ''}</p>${viaSummary(c)}</div>
-    ${c.has ? `<div class="card obsec"><h3>Cenários</h3>${viaScnTable(d, false)}</div>` : ''}<div class="card obsec"><h3>Próximas etapas</h3><p class="mute">Análise de riscos e parecer com IA, e o relatório em PDF entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
+    ${c.has ? `<div class="card obsec"><h3>Cenários</h3>${viaScnTable(d, false)}</div>` : ''}${(o.res || [])[0] ? `<div class="card obsec"><h3>Parecer da IA <span class="obbadge ${(VIA_VER[o.res[0].ai.veredito] || VIA_VER.revisar)[1]}">${(VIA_VER[o.res[0].ai.veredito] || VIA_VER.revisar)[0]}</span></h3><p>${esc(o.res[0].ai.resumo || '')}</p><p class="mute">Versão ${o.res[0].version} · ${fmt(o.res[0].created_at)}. Detalhes na etapa Análise IA.</p></div>` : ''}<div class="card obsec"><h3>Próximas etapas</h3><p class="mute">O relatório em PDF e a comparação entre estudos entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
 }
 async function viaPaint() {
   const o = S.via, r = o.row; view.classList.add('wide');
@@ -175,7 +231,7 @@ async function viaPaint() {
   <nav class="obsteps" aria-label="Etapas do estudo">${VIA_STEPS.map((s, i) => `<button type="button" class="${i === o.step ? 'on' : ''}${i < o.step ? ' done' : ''}" data-viastep="${i}"><i>${i + 1}</i><span>${s}</span></button>`).join('')}</nav>
   <div id="viabody">${body}</div>
   <div class="obnav"><button type="button" class="ghost2" data-viaprev ${o.step === 0 ? 'hidden' : ''}>Voltar</button><button type="button" class="obsave" data-viasave>Salvar</button><button type="button" data-vianext ${o.step === VIA_STEPS.length - 1 ? 'hidden' : ''}>Avançar</button></div>`;
-  if (o.step >= 3 && viaCalc(o.d).has) viaScnFill(o.d);
+  if (o.step === 3 && viaCalc(o.d).has) viaScnFill(o.d);
 }
 
 // ----- eventos
@@ -190,10 +246,12 @@ document.addEventListener('change', async e => {
   if (t.dataset.via !== undefined && t.tagName === 'SELECT') { setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; }
 });
 document.addEventListener('click', async e => {
-  const b = e.target.closest && e.target.closest('[data-viastep],[data-viaprev],[data-vianext],[data-viasave],[data-viadel]'); if (!b) return; const D = b.dataset, o = S.via;
+  const b = e.target.closest && e.target.closest('[data-viastep],[data-viaprev],[data-vianext],[data-viasave],[data-viadel],[data-viaai],[data-viaver]'); if (!b) return; const D = b.dataset, o = S.via;
   if (D.viadel !== undefined) { if (!await ask('Excluir este estudo de viabilidade e as análises dele?')) return; const { error } = await sb.from('viability_studies').delete().eq('id', D.viadel); if (error) return toast('Não foi possível excluir.', 1); toast('Estudo excluído.'); return viaList(); }
   if (!o) return;
   const go = async n => { if (o.dirty && !(await viaSave(true))) return; o.step = Math.max(0, Math.min(VIA_STEPS.length - 1, n)); viaPaint(); };
+  if (D.viaai !== undefined) return viaAnalyze(b);
+  if (D.viaver !== undefined) { o.sel = +D.viaver; return viaPaint(); }
   if (D.viasave !== undefined) { await viaSave(false); return; }
   if (D.viastep !== undefined) return go(+D.viastep); if (D.viaprev !== undefined) return go(o.step - 1); if (D.vianext !== undefined) return go(o.step + 1);
 });

@@ -418,3 +418,5 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .viabar{display:grid;grid-template-columns:1fr;gap:3px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.92rem}.viabar i{display:block;height:7px;border-radius:4px}.viabar i.neg{background:#dc2626aa}.viabar i.pos{background:#1fa855aa}.viabar b{text-align:right;font-size:.88rem}
 .viascn{table-layout:fixed;width:100%}.viascn td:first-child,.viascn th:first-child{width:31%;font-size:.8rem;line-height:1.2}.viascn input.viasi{min-width:0;padding:0 4px}.viascn td.r{font-size:.78rem;word-break:break-word}.viascn th.r{font-size:.82rem}
 .viascn .obbadge{padding:2px 6px;font-size:.68rem}
+.viavers{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.viavers button{min-height:36px;padding:0 12px;border-radius:18px;background:transparent;border:1px solid var(--line);color:inherit}.viavers button.on{border-color:var(--green,#27e07f);color:var(--green,#27e07f)}
+.viarisk td,.viarisk th{vertical-align:top;font-size:.86rem}.viarisk td:nth-child(n+2){white-space:nowrap}.viarisk td small,.viarisk .mute{font-size:.8rem}
