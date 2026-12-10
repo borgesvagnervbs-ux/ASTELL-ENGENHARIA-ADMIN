@@ -1,6 +1,6 @@
 // ASTELL VIABILITY — Estudo de viabilidade (painel admin). Etapa 1: cadastro em etapas, importação de um orçamento e indicadores calculados pelo sistema.
 // Carregado depois do admin.js (usa os mesmos helpers: S, sb, view, head, crumbs, esc, fmt, toast, ask, pn, r2, obBrl, obPct, obNum, obCalc, obBlank, obCfg, obMerge, setPath).
-const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Cenários', 'Análise IA', 'Perguntas', 'Resumo'];
+const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Documentos', 'Cenários', 'Análise IA', 'Perguntas', 'Resumo'], VS = { doc: 3, scn: 4, ai: 5, chat: 6 };
 const VIA_TIPOS = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Outro'];
 const VIA_ST_C = { 'Rascunho': 'ob-gray', 'Analisado': 'ob-ok', 'Arquivado': 'ob-gray' };
 
@@ -85,7 +85,7 @@ function viaFacts(d) {
     tecnica: { area_construida_m2: pn(t.area_built) || undefined, area_terreno_m2: pn(t.area_land) || undefined, pavimentos: t.floors, sistema: t.system, padrao: t.padrao, prazo_meses: pn(t.months) || undefined, terreno: t.terrain || undefined, observacoes: (t.special || '').slice(0, 600) || undefined },
     financeiro: { receita: c.rev, materiais: pn(d.fin.materials), mao_de_obra: pn(d.fin.labor), terceirizados: pn(d.fin.third), administrativo_indiretos: c.adm, impostos_taxas: c.tax, reserva_imprevistos: c.cont, custo_total: c.total, resultado: c.result, margem_pct: r2(c.margin), custo_por_m2: c.cost_m2 || undefined, capital_disponivel: c.cap || undefined, saldo_capital: c.cap_gap },
     classificacao_sistema: viaFlag(c)[0], cenarios: sc, sensibilidade_resultado_rs: Object.fromEntries(viaSens(d)), equilibrio_receita: viaMinRev(c, 0), margem_desejada_pct: tg, preco_minimo_margem_desejada: viaMinRev(c, tg),
-    origem: S.via.bud ? 'importado do orçamento ' + (S.via.bud.number || '') : 'digitado manualmente', campos_nao_preenchidos: miss };
+    documentos_anexados: (S.via.docs || []).filter(x => x.extracted).slice(0, 8).map(x => ({ tipo: x.kind, arquivo: x.name, resumo: String((x.extracted || {}).resumo || '').slice(0, 300), fornecedor: (x.extracted || {}).fornecedor || undefined })), origem: S.via.bud ? 'importado do orçamento ' + (S.via.bud.number || '') : 'digitado manualmente', campos_nao_preenchidos: miss };
 }
 const viaHash = o => { const t = JSON.stringify(o); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); };
 async function viaErr(error, fn = 'viability-analyze') {
@@ -287,7 +287,7 @@ async function viaRender() {
     const d = viaBlank().d, sv = data.data || {};
     ['ident', 'tec', 'fin', 'sim'].forEach(k => Object.assign(d[k], sv[k] || {})); if (sv.scn) VIA_SC.forEach(([k]) => Object.assign(d.scn[k], sv.scn[k] || {}));
     const rs = await sb.from('viability_results').select('*').eq('study_id', data.id).order('version', { ascending: false });
-    S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d, res: rs.data || [], sel: 0, chat: Array.isArray(sv.chat) ? sv.chat : [] }; viaPaint();
+    S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d, res: rs.data || [], sel: 0, chat: Array.isArray(sv.chat) ? sv.chat : [] }; await viaLoadDocs(); viaPaint();
   } catch (e) { view.innerHTML = head('Viabilidade', null) + `<p class="empty">${esc(/viability_/.test(e.message || '') ? 'Rode o schema_v44.sql no Supabase para habilitar o módulo de Viabilidade.' : (e.message || 'Não foi possível carregar.'))}</p>`; }
 }
 function viaFromRow(r) { const d = viaBlank().d, sv = r.data || {}; ['ident', 'tec', 'fin', 'sim'].forEach(k => Object.assign(d[k], sv[k] || {})); if (sv.scn) VIA_SC.forEach(([k]) => Object.assign(d.scn[k], sv.scn[k] || {})); return d; }
@@ -313,6 +313,94 @@ async function viaSave(quiet) {
   o.row.isNew = false; o.dirty = false; const el = $('#viasaved'); if (el) el.textContent = 'Salvo'; if (!quiet) toast('Estudo salvo.');
   if (location.hash === '#via/new') history.replaceState(null, '', '#via/' + o.row.id);
   return true;
+}
+
+// ----- documentos anexados (etapa 7): a IA só LÊ e SUGERE; nada entra no estudo sem o usuário confirmar
+const VIA_KINDS = ['Orçamento de fornecedor', 'Projeto', 'Planilha', 'Terreno', 'Proposta', 'Outro'], VIA_MAXMB = 5;
+const VIA_CAT = { materiais: ['materials', 'Materiais'], mao_de_obra: ['labor', 'Mão de obra'], terceirizados: ['third', 'Terceirizados e serviços'], administrativo: ['admin', 'Administrativo e indiretos'], impostos: ['taxes', 'Impostos, taxas e comissões'], reserva: ['contingency', 'Reserva para imprevistos'], receita: ['revenue', 'Receita'], outros: ['third', 'Terceirizados e serviços'] };
+const VIA_FIELDS = [['materials', 'Materiais'], ['labor', 'Mão de obra'], ['third', 'Terceirizados e serviços'], ['admin', 'Administrativo e indiretos'], ['taxes', 'Impostos, taxas e comissões'], ['contingency', 'Reserva para imprevistos'], ['revenue', 'Receita']];
+const viaMime = f => { const n = (f.name || '').toLowerCase(), t = f.type || ''; if (t) return t; if (n.endsWith('.pdf')) return 'application/pdf'; if (/\.jpe?g$/.test(n)) return 'image/jpeg'; if (n.endsWith('.png')) return 'image/png'; if (n.endsWith('.webp')) return 'image/webp'; if (n.endsWith('.csv')) return 'text/csv'; if (n.endsWith('.txt')) return 'text/plain'; return ''; };
+const viaSize = n => n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+async function viaLoadDocs() {
+  const o = S.via; o.docs = []; if (o.row.isNew) return;
+  const { data, error } = await sb.from('viability_documents').select('*').eq('study_id', o.row.id).order('created_at', { ascending: false });
+  if (error) { o.docsErr = /viability_documents/.test(error.message || '') ? 'Rode o schema_v45.sql no Supabase para habilitar os documentos.' : (error.message || 'Não foi possível carregar os documentos.'); return; }
+  o.docsErr = ''; o.docs = data || [];
+}
+function viaSgInit(doc) {
+  const o = S.via; o.sug = o.sug || {}; const x = doc.extracted || {};
+  o.sug[doc.id] = { mode: 'add', items: (x.valores || []).map(v => ({ on: v.confianca !== 'baixa', desc: v.descricao, valor: String(v.valor).replace('.', ','), field: (VIA_CAT[v.categoria] || VIA_CAT.outros)[0], trecho: v.trecho, conf: v.confianca })), area: { on: false, v: x.area_m2 ? String(x.area_m2).replace('.', ',') : '' }, prazo: { on: false, v: x.prazo_meses ? String(x.prazo_meses).replace('.', ',') : '' } };
+  return o.sug[doc.id];
+}
+function viaSgSet(t) {
+  const [id, k, f] = t.dataset.viasg.split('|'), g = (S.via.sug || {})[id]; if (!g) return; const v = t.type === 'checkbox' ? t.checked : t.value;
+  if (k === 'mode') g.mode = v; else if (k === 'area' || k === 'prazo') g[k][f] = v; else if (g.items[+k]) g.items[+k][f] = v;
+}
+function viaDocCard(doc) {
+  const x = doc.extracted, o = S.via; let sg = '';
+  if (x) {
+    const g = (o.sug || {})[doc.id] || viaSgInit(doc), a = id => `data-viasg="${doc.id}|${id}"`;
+    sg = `<div class="viadsg"><p>${esc(x.tipo_documento || 'Documento')}${x.fornecedor ? ' · <b>' + esc(x.fornecedor) + '</b>' : ''}${x.data_documento ? ' · ' + esc(x.data_documento) : ''}</p><p class="mute">${esc(x.resumo || '')}</p>
+    ${(x.alertas || []).length ? `<ul class="viadal">${x.alertas.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${g.items.length ? `<p class="mute">Marque o que quer aproveitar, corrija o valor se precisar e escolha onde lançar. Confira cada valor no trecho do documento.</p>
+    ${g.items.map((v, i) => `<div class="viasgi"><label class="viachk"><input type="checkbox" ${a(i + '|on')}${v.on ? ' checked' : ''}> <span>${esc(v.desc)}</span></label>
+      <div class="viasgr"><input inputmode="decimal" ${a(i + '|valor')} value="${esc(v.valor)}" aria-label="Valor"><select ${a(i + '|field')} aria-label="Lançar em">${VIA_FIELDS.map(([k, l]) => `<option value="${k}"${k === v.field ? ' selected' : ''}>${l}</option>`).join('')}</select><span class="obbadge ${v.conf === 'alta' ? 'ob-ok' : v.conf === 'baixa' ? 'ob-bad' : 'ob-warn'}">${esc(v.conf || 'média')}</span></div>${v.trecho ? `<small class="mute">“${esc(v.trecho)}”</small>` : ''}</div>`).join('')}` : '<p class="mute">Nenhum valor encontrado neste documento.</p>'}
+    ${g.area.v ? `<div class="viasgi"><label class="viachk"><input type="checkbox" ${a('area|on')}> <span>Área construída (m²)</span></label><div class="viasgr"><input inputmode="decimal" ${a('area|v')} value="${esc(g.area.v)}"></div></div>` : ''}
+    ${g.prazo.v ? `<div class="viasgi"><label class="viachk"><input type="checkbox" ${a('prazo|on')}> <span>Prazo da obra (meses)</span></label><div class="viasgr"><input inputmode="decimal" ${a('prazo|v')} value="${esc(g.prazo.v)}"></div></div>` : ''}
+    <div class="viasgr"><select ${a('mode')} aria-label="Modo"><option value="add"${g.mode === 'add' ? ' selected' : ''}>Somar ao que já está no estudo</option><option value="set"${g.mode === 'set' ? ' selected' : ''}>Substituir o valor do estudo</option></select><button type="button" class="obsave" data-viaapply="${doc.id}">Aplicar selecionados</button></div></div>`;
+  }
+  return `<div class="card obsec viadoc"><div class="obtop"><b>${esc(doc.name)}</b><span class="obbadge ob-gray">${esc(doc.kind || 'Outro')}</span></div><span class="mute meta">${viaSize(doc.size || 0)} · enviado em ${fmt(doc.created_at)}${doc.extracted_at ? ' · lido pela IA em ' + fmt(doc.extracted_at) : ' · ainda não lido'}</span>
+    <div class="acts"><button type="button" class="link" data-viadread="${doc.id}">${x ? 'Ler de novo com IA' : 'Ler com IA'}</button><button type="button" class="link" data-viadopen="${doc.id}">Abrir</button><button type="button" class="link danger" data-viaddel="${doc.id}">Excluir</button></div>${sg}</div>`;
+}
+function viaStepDocs() {
+  const o = S.via;
+  if (o.docsErr) return `<div class="card obsec"><h3>Documentos</h3><p class="empty">${esc(o.docsErr)}</p></div>`;
+  return `<div class="card obsec"><h3>Documentos do estudo</h3><p class="mute">Anexe orçamentos de fornecedores, projetos, planilhas ou documentos do terreno. A IA lê o arquivo e <b>sugere</b> valores; <b>nada entra no estudo sem a sua confirmação</b>. Formatos: PDF, JPG, PNG, CSV e TXT, até ${VIA_MAXMB} MB (planilha Excel: salve como PDF ou CSV).</p>
+    ${o.row.isNew ? '<p class="notice">O estudo será salvo automaticamente no primeiro envio.</p>' : ''}
+    <div class="obgrid"><label>Tipo do documento<select data-viakind>${viaOpts(VIA_KINDS, o.kind || VIA_KINDS[0])}</select></label><label>Arquivo<input type="file" data-viaup accept=".pdf,.jpg,.jpeg,.png,.webp,.csv,.txt,application/pdf,image/*,text/csv,text/plain"></label></div></div>
+    <div id="viadocs">${o.docs.length ? o.docs.map(viaDocCard).join('') : '<p class="empty">Nenhum documento anexado ainda.</p>'}</div>`;
+}
+async function viaUpload(f) {
+  const o = S.via, mime = viaMime(f); if (!/^(application\/pdf|image\/(jpeg|png|webp)|text\/(csv|plain)|application\/vnd\.ms-excel)$/.test(mime) || (mime === 'application/vnd.ms-excel' && !/\.csv$/i.test(f.name))) return toast('Formato não suportado. Use PDF, JPG, PNG, CSV ou TXT (Excel: salve como PDF ou CSV).', 1);
+  if (f.size > VIA_MAXMB * 1048576) return toast('Arquivo acima de ' + VIA_MAXMB + ' MB. Reduza ou divida o arquivo.', 1);
+  if (!(await viaSave(true))) return;
+  const safe = f.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.\-]+/g, '_').slice(-80), path = o.row.id + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '') + '-' + safe;
+  toast('Enviando…'); const up = await sb.storage.from('documents').upload(path, f, { contentType: mime, upsert: false }); if (up.error) return toast('Não foi possível enviar: ' + (up.error.message || ''), 1);
+  const ses = await sb.auth.getUser(), row = { study_id: o.row.id, name: f.name.slice(0, 160), kind: o.kind || VIA_KINDS[0], path, mime, size: f.size, created_by: ses && ses.data && ses.data.user ? ses.data.user.id : null };
+  const ins = await sb.from('viability_documents').insert(row).select().single();
+  if (ins.error) { await sb.storage.from('documents').remove([path]); return toast('Não foi possível registrar o documento: ' + (ins.error.message || ''), 1); }
+  if (!o.docs) o.docs = []; o.docs.unshift(ins.data); toast('Documento anexado. Toque em “Ler com IA”.'); viaPaint();
+}
+const viaB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('Falha ao ler o arquivo.')); r.readAsDataURL(blob); });
+async function viaDocRead(id, btn) {
+  const o = S.via, doc = (o.docs || []).find(x => x.id === id); if (!doc) return;
+  btn.disabled = true; const old = btn.textContent; btn.textContent = 'Lendo…';
+  try {
+    const dl = await sb.storage.from('documents').download(doc.path); if (dl.error || !dl.data) throw new Error('Não foi possível baixar o arquivo.');
+    const body = { name: doc.name, kind: doc.kind, mime: doc.mime }; if (/^text\//.test(doc.mime) || /\.(csv|txt)$/i.test(doc.name)) body.text = await dl.data.text(); else body.b64 = await viaB64(dl.data);
+    const { data: out, error } = await sb.functions.invoke('viability-docs', { body }); if (error) throw new Error(await viaErr(error, 'viability-docs')); if (!out || out.error || !out.extracted) throw new Error((out && out.error) || 'A IA não devolveu a leitura.');
+    const at = new Date().toISOString(), up = await sb.from('viability_documents').update({ extracted: out.extracted, extracted_at: at }).eq('id', id); if (up.error) throw new Error('Não foi possível salvar a leitura: ' + up.error.message);
+    doc.extracted = out.extracted; doc.extracted_at = at; if (o.sug) delete o.sug[id]; toast('Leitura concluída. Confira as sugestões abaixo.'); viaPaint();
+  } catch (e) { toast(e.message || 'Não foi possível ler o documento.', 1); btn.disabled = false; btn.textContent = old; }
+}
+async function viaDocOpen(id) {
+  const doc = (S.via.docs || []).find(x => x.id === id); if (!doc) return; const w = obWin(); const { data, error } = await sb.storage.from('documents').createSignedUrl(doc.path, 300);
+  if (error || !data) { if (w) w.close(); return toast('Não foi possível abrir o arquivo.', 1); } if (w) w.location.href = data.signedUrl; else window.open(data.signedUrl, '_blank');
+}
+async function viaDocDel(id) {
+  const o = S.via, doc = (o.docs || []).find(x => x.id === id); if (!doc || !(await ask('Excluir o documento “' + doc.name + '”?'))) return;
+  await sb.storage.from('documents').remove([doc.path]); const { error } = await sb.from('viability_documents').delete().eq('id', id); if (error) return toast('Não foi possível excluir.', 1);
+  o.docs = o.docs.filter(x => x.id !== id); if (o.sug) delete o.sug[id]; toast('Documento excluído.'); viaPaint();
+}
+function viaApply(id) {
+  const o = S.via, g = (o.sug || {})[id]; if (!g) return; const add = {}; let n = 0;
+  g.items.forEach(v => { if (!v.on) return; const x = pn(v.valor); if (x > 0) { add[v.field] = (add[v.field] || 0) + x; n++; } });
+  const br = x => String(r2(x)).replace('.', ',');
+  Object.entries(add).forEach(([k, x]) => { o.d.fin[k] = br(g.mode === 'set' ? x : pn(o.d.fin[k]) + x); });
+  if (g.area.on && pn(g.area.v) > 0) { o.d.tec.area_built = br(pn(g.area.v)); n++; }
+  if (g.prazo.on && pn(g.prazo.v) > 0) { o.d.tec.months = String(Math.max(1, Math.round(pn(g.prazo.v)))); n++; }
+  if (!n) return toast('Marque ao menos um item com valor para aplicar.', 1);
+  g.items.forEach(v => { v.on = false; }); g.area.on = g.prazo.on = false; o.dirty = true; toast(n + ' item(ns) aplicado(s). Confira na etapa Financeiro.'); viaPaint();
 }
 
 // ----- telas
@@ -351,9 +439,10 @@ async function viaStepHtml() {
       <label>Terceirizados e serviços${viaNum('fin.third', f.third)}</label><label>Administrativo e custos indiretos${viaNum('fin.admin', f.admin)}</label>
       <label>Impostos, taxas e comissões${viaNum('fin.taxes', f.taxes)}</label><label>Reserva para imprevistos${viaNum('fin.contingency', f.contingency)}</label>
       <label class="s2">Capital disponível para iniciar (opcional)${viaNum('fin.capital', f.capital)}</label></div></div><div class="card obsec" id="viasum"><h3>Indicadores</h3>${viaSummary(c)}</div>`;
-  if (o.step === 3) return viaStepScn(d);
-  if (o.step === 4) return viaStepAi(d);
-  if (o.step === 5) return viaStepChat(d);
+  if (o.step === VS.doc) { if (!o.docs) await viaLoadDocs(); return viaStepDocs(); }
+  if (o.step === VS.scn) return viaStepScn(d);
+  if (o.step === VS.ai) return viaStepAi(d);
+  if (o.step === VS.chat) return viaStepChat(d);
   return `<div class="card obsec"><h3>${esc(i.project_name || 'Estudo sem nome')}</h3><p class="mute">${esc(i.client_name || 'Sem cliente')} · ${esc(i.study_type || '')}${i.location ? ' · ' + esc(i.location) : ''}${pn(t.area_built) ? ' · ' + obNum(pn(t.area_built)) + ' m²' : ''}${t.system ? ' · ' + esc(t.system) : ''}${pn(t.months) ? ' · ' + pn(t.months) + ' meses' : ''}</p>${viaSummary(c)}</div>
     ${c.has ? `<div class="card obsec"><h3>Cenários</h3>${viaScnTable(d, false)}</div>` : ''}${c.has ? '<div class="card obsec"><h3>Relatório</h3><p class="mute">Gera o estudo completo em PDF (A4), com indicadores, cenários, parecer e matriz de riscos. Na janela de impressão escolha “Salvar como PDF”.</p><p><button type="button" class="obsave" data-viapdf>Gerar relatório (PDF A4)</button></p></div>' : ''}${(o.res || [])[0] ? `<div class="card obsec"><h3>Parecer da IA <span class="obbadge ${(VIA_VER[o.res[0].ai.veredito] || VIA_VER.revisar)[1]}">${(VIA_VER[o.res[0].ai.veredito] || VIA_VER.revisar)[0]}</span></h3><p>${esc(o.res[0].ai.resumo || '')}</p><p class="mute">Versão ${o.res[0].version} · ${fmt(o.res[0].created_at)}. Detalhes na etapa Análise IA.</p></div>` : ''}<div class="card obsec"><h3>Próximas etapas</h3><p class="mute">O relatório em PDF e a comparação entre estudos entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
 }
@@ -364,27 +453,35 @@ async function viaPaint() {
   <nav class="obsteps" aria-label="Etapas do estudo">${VIA_STEPS.map((s, i) => `<button type="button" class="${i === o.step ? 'on' : ''}${i < o.step ? ' done' : ''}" data-viastep="${i}"><i>${i + 1}</i><span>${s}</span></button>`).join('')}</nav>
   <div id="viabody">${body}</div>
   <div class="obnav"><button type="button" class="ghost2" data-viaprev ${o.step === 0 ? 'hidden' : ''}>Voltar</button><button type="button" class="obsave" data-viasave>Salvar</button><button type="button" data-vianext ${o.step === VIA_STEPS.length - 1 ? 'hidden' : ''}>Avançar</button></div>`;
-  if (o.step === 3 && viaCalc(o.d).has) viaScnFill(o.d);
-  if (o.step === 5) viaChatPaint(false);
+  if (o.step === VS.scn && viaCalc(o.d).has) viaScnFill(o.d);
+  if (o.step === VS.chat) viaChatPaint(false);
 }
 
 // ----- eventos
 document.addEventListener('input', e => {
-  const t = e.target; if (!t.dataset || t.dataset.via === undefined || !S.via) return;
+  const t = e.target; if (t && t.dataset && t.dataset.viasg !== undefined && S.via) return viaSgSet(t);
+  if (!t.dataset || t.dataset.via === undefined || !S.via) return;
   setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; const s = $('#viasaved'); if (s) s.textContent = 'Alterações não salvas';
-  const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d)); if (S.via.step === 3) viaScnFill(S.via.d);
+  const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d)); if (S.via.step === VS.scn) viaScnFill(S.via.d);
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (t && t.dataset && t.dataset.viacmp !== undefined) { S.viaCmp = S.viaCmp || new Set(); t.checked ? S.viaCmp.add(t.dataset.viacmp) : S.viaCmp.delete(t.dataset.viacmp); return viaCmpBar(); }
   if (!t.dataset || !S.via) return;
+  if (t.dataset.viasg !== undefined) return viaSgSet(t);
+  if (t.dataset.viakind !== undefined) { S.via.kind = t.value; return; }
+  if (t.dataset.viaup !== undefined) { const f = t.files && t.files[0]; t.value = ''; return f ? viaUpload(f) : undefined; }
   if (t.dataset.viaimp !== undefined) { if (t.value) await viaImport(t.value); else { S.via.row.budget_id = null; S.via.bud = null; S.via.dirty = true; viaPaint(); } return; }
   if (t.dataset.via !== undefined && t.tagName === 'SELECT') { setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; }
 });
 document.addEventListener('click', async e => {
-  const b = e.target.closest && e.target.closest('[data-viastep],[data-viaprev],[data-vianext],[data-viasave],[data-viadel],[data-viaai],[data-viaver],[data-viapdf],[data-viasend],[data-viachip],[data-viaclr]'); if (!b) return; const D = b.dataset, o = S.via;
+  const b = e.target.closest && e.target.closest('[data-viastep],[data-viaprev],[data-vianext],[data-viasave],[data-viadel],[data-viaai],[data-viaver],[data-viapdf],[data-viasend],[data-viachip],[data-viaclr],[data-viadread],[data-viaddel],[data-viadopen],[data-viaapply]'); if (!b) return; const D = b.dataset, o = S.via;
   if (D.viadel !== undefined) { if (!await ask('Excluir este estudo de viabilidade e as análises dele?')) return; const { error } = await sb.from('viability_studies').delete().eq('id', D.viadel); if (error) return toast('Não foi possível excluir.', 1); toast('Estudo excluído.'); return viaList(); }
   if (!o) return;
   const go = async n => { if (o.dirty && !(await viaSave(true))) return; o.step = Math.max(0, Math.min(VIA_STEPS.length - 1, n)); viaPaint(); };
+  if (D.viadread !== undefined) return viaDocRead(D.viadread, b);
+  if (D.viaddel !== undefined) return viaDocDel(D.viaddel);
+  if (D.viadopen !== undefined) return viaDocOpen(D.viadopen);
+  if (D.viaapply !== undefined) return viaApply(D.viaapply);
   if (D.viasend !== undefined) return viaSend($('#viaq').value);
   if (D.viachip !== undefined) return viaSend(D.viachip);
   if (D.viaclr !== undefined) { if (!await ask('Apagar a conversa deste estudo?')) return; o.chat = []; o.dirty = true; await viaSave(true); return viaPaint(); }
