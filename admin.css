@@ -440,3 +440,8 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .viasgr input{flex:1 1 110px;min-width:0}
 .viasgr select{flex:2 1 160px;min-width:0}
 .viasgr .obsave{flex:0 0 auto}
+
+/* estudo de viabilidade: abas Ativos/Arquivados */
+.viatabs{display:flex;gap:8px;margin:12px 0}
+.viatabs button{padding:8px 14px;border-radius:999px;border:1px solid var(--line,rgba(255,255,255,.18));background:transparent;color:inherit;font:inherit;cursor:pointer}
+.viatabs button.on{background:#2fbf8a;border-color:#2fbf8a;color:#06131f;font-weight:600}
