@@ -1,0 +1,148 @@
+// ASTELL VIABILITY — Estudo de viabilidade (painel admin). Etapa 1: cadastro em etapas, importação de um orçamento e indicadores calculados pelo sistema.
+// Carregado depois do admin.js (usa os mesmos helpers: S, sb, view, head, crumbs, esc, fmt, toast, ask, pn, r2, obBrl, obPct, obNum, obCalc, obBlank, obCfg, obMerge, setPath).
+const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Resumo'];
+const VIA_TIPOS = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Outro'];
+const VIA_ST_C = { 'Rascunho': 'ob-gray', 'Analisado': 'ob-ok', 'Arquivado': 'ob-gray' };
+
+const viaBlank = () => {
+  const id = crypto.randomUUID();
+  return { row: { id, isNew: true, status: 'Rascunho', budget_id: null }, step: 0, dirty: false, bud: null,
+    d: { ident: { project_name: '', client_name: '', study_type: VIA_TIPOS[0], location: '', owner: (S.profile && S.profile.name) || '', desc: '' },
+      tec: { area_built: '', area_land: '', floors: '1', system: 'Steel Frame', padrao: 'Médio', months: '', terrain: '', special: '' },
+      fin: { revenue: '', materials: '', labor: '', third: '', admin: '', taxes: '', contingency: '', capital: '' } } };
+};
+
+// ----- cálculo (sem IA): tudo em JavaScript, a partir dos números informados
+function viaCalc(d) {
+  const f = d.fin, t = d.tec, rev = pn(f.revenue), direct = r2(pn(f.materials) + pn(f.labor) + pn(f.third)), cont = pn(f.contingency), adm = pn(f.admin), tax = pn(f.taxes);
+  const total = r2(direct + cont + adm + tax), result = r2(rev - total), margin = rev > 0 ? result / rev * 100 : 0, markup = total > 0 ? (rev / total - 1) * 100 : 0;
+  const area = pn(t.area_built), months = pn(t.months), cap = pn(f.capital);
+  return { rev, direct, cont, adm, tax, total, result, margin, markup, cost_m2: area > 0 ? r2(total / area) : 0, price_m2: area > 0 && rev ? r2(rev / area) : 0,
+    monthly: months > 0 ? r2(result / months) : 0, cap, cap_gap: cap > 0 ? r2(cap - total) : null, has: rev > 0 || total > 0,
+    parts: [['Materiais', pn(f.materials)], ['Mão de obra', pn(f.labor)], ['Terceirizados', pn(f.third)], ['Administrativo e indiretos', adm], ['Impostos e taxas', tax], ['Reserva para imprevistos', cont]] };
+}
+// classificação objetiva pela margem (a IA, nas próximas etapas, só comenta — não decide)
+const viaFlag = c => !c.has || c.rev <= 0 ? ['Sem dados suficientes', 'ob-gray'] : c.margin >= 15 ? ['Margem saudável', 'ob-ok'] : c.margin >= 8 ? ['Margem apertada — revisar', 'ob-warn'] : c.result > 0 ? ['Margem muito baixa', 'ob-bad'] : ['Prejuízo projetado', 'ob-bad'];
+
+// ----- importação de um orçamento do Gerador
+async function viaImport(id) {
+  const o = S.via, cfg = await obCfg(), { data, error } = await sb.from('budgets').select('*').eq('id', id).single();
+  if (error || !data) return toast('Não foi possível ler esse orçamento.', 1);
+  const b = obMerge(obBlank(cfg).d, data.data || {}); b.stages = (data.data && data.data.stages) || b.stages; const c = obCalc(b);
+  let mat = 0, lab = 0, oth = 0;
+  (b.stages || []).forEach(s => (s.items || []).forEach(it => {
+    if (it.comp && it.comp.length) it.comp.forEach(l => { const v = r2(pn(it.qty) * pn(l.q) * pn(l.p)); if (l.t === 'Material') mat += v; else if (l.t === 'Mão de obra') lab += v; else oth += v; });
+    else oth += r2(pn(it.qty) * pn(it.cost));
+  }));
+  const d = o.d, br = n => n ? String(r2(n)).replace('.', ',') : '', ob = b.obra || {}, tipo = VIA_TIPOS.includes(ob.tipo) ? ob.tipo : (ob.tipo === 'Serviço isolado' ? 'Outro' : VIA_TIPOS[0]);
+  Object.assign(d.ident, { project_name: ob.title || data.title || d.ident.project_name, client_name: (b.client && b.client.name) || data.client_name || '', study_type: tipo, location: ob.local || '' });
+  Object.assign(d.tec, { area_built: ob.area_built || '', floors: ob.floors || '1', system: ob.system || d.tec.system, padrao: ob.padrao || d.tec.padrao, months: b.duration_days ? String(Math.max(1, Math.round(pn(b.duration_days) / 30))) : d.tec.months, special: ob.notes || '' });
+  Object.assign(d.fin, { revenue: br(c.price), materials: br(mat), labor: br(lab), third: br(oth), admin: br(c.indirect + c.adm), taxes: br(c.tax + c.comm), contingency: br(c.cont) });
+  o.row.budget_id = id; o.bud = { number: data.number, version: data.version, total: c.price, mixed: oth > 0 && !(b.stages || []).some(s => (s.items || []).some(it => it.comp && it.comp.length)) };
+  o.dirty = true; viaPaint(); toast('Dados importados do orçamento ' + (data.number || '') + '. Confira e complete o que falta.');
+}
+
+// ----- acesso aos dados
+async function viaRender() {
+  const arg = location.hash.slice(1).split('/')[1] || '';
+  view.classList.toggle('wide', !!arg);
+  try {
+    if (!arg) return await viaList();
+    if (arg === 'new') { S.via = viaBlank(); return viaPaint(); }
+    if (S.via && S.via.row.id === arg && S.via.dirty) return viaPaint();
+    const { data, error } = await sb.from('viability_studies').select('*').eq('id', arg).single();
+    if (error || !data) { view.innerHTML = head('Viabilidade', null) + '<p class="empty">Estudo não encontrado.</p>'; return; }
+    const d = viaBlank().d, sv = data.data || {};
+    ['ident', 'tec', 'fin'].forEach(k => Object.assign(d[k], sv[k] || {}));
+    S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d }; viaPaint();
+  } catch (e) { view.innerHTML = head('Viabilidade', null) + `<p class="empty">${esc(/viability_/.test(e.message || '') ? 'Rode o schema_v44.sql no Supabase para habilitar o módulo de Viabilidade.' : (e.message || 'Não foi possível carregar.'))}</p>`; }
+}
+async function viaList() {
+  const { data, error } = await sb.from('viability_studies').select('id,project_name,client_name,study_type,location,status,data,created_at,updated_at').order('updated_at', { ascending: false });
+  if (error) throw error;
+  const cards = (data || []).map(r => { const d = viaBlank().d; ['ident', 'tec', 'fin'].forEach(k => Object.assign(d[k], (r.data || {})[k] || {})); const c = viaCalc(d), fl = viaFlag(c);
+    return `<div class="card obcard"><div class="obtop"><b>${esc(r.project_name)}</b><span class="obbadge ${VIA_ST_C[r.status] || ''}">${esc(r.status)}</span></div>
+    <span class="mute meta">${esc(r.client_name || 'Sem cliente')} · ${esc(r.study_type || '')}${r.location ? ' · ' + esc(r.location) : ''}</span>
+    <span class="mute meta">${c.has ? `Receita ${obBrl(c.rev)} · Custo ${obBrl(c.total)} · Margem ${obPct(c.margin)}` : 'Financeiro ainda não preenchido'}</span><span class="mute meta">${esc(fl[0])} · atualizado em ${fmt(r.updated_at)}</span>
+    <div class="acts"><a class="link" href="#via/${r.id}">Abrir</a><button type="button" class="link danger" data-viadel="${r.id}">Excluir</button></div></div>`; }).join('');
+  view.innerHTML = head('Viabilidade', null) + `<div class="pagehead"><div><h2>Estudo de viabilidade</h2><p class="mute">Avalie uma oportunidade antes de fechar o orçamento: custos, margem e capital necessário.</p></div></div>
+    <a class="newreq" href="#via/new">+ Novo estudo</a><div class="cards">${cards || '<p class="empty">Nenhum estudo ainda. Crie o primeiro em “Novo estudo”.</p>'}</div>`;
+}
+async function viaSave(quiet) {
+  const o = S.via, i = o.d.ident;
+  if (!String(i.project_name || '').trim()) { toast('Informe o nome do projeto.', 1); return false; }
+  const p = { project_name: i.project_name.trim(), client_name: i.client_name || null, study_type: i.study_type || null, location: i.location || null, budget_id: o.row.budget_id || null, status: o.row.status, updated_at: new Date().toISOString(), data: { ident: o.d.ident, tec: o.d.tec, fin: o.d.fin, bud: o.bud || null } };
+  const r = o.row.isNew ? await sb.from('viability_studies').insert({ id: o.row.id, ...p }) : await sb.from('viability_studies').update(p).eq('id', o.row.id);
+  if (r.error) { toast('Não foi possível salvar: ' + (r.error.message || ''), 1); return false; }
+  o.row.isNew = false; o.dirty = false; const el = $('#viasaved'); if (el) el.textContent = 'Salvo'; if (!quiet) toast('Estudo salvo.');
+  if (location.hash === '#via/new') history.replaceState(null, '', '#via/' + o.row.id);
+  return true;
+}
+
+// ----- telas
+const viaIn = (p, v, ex = '') => `<input data-via="${p}" value="${esc(v ?? '')}" ${ex}>`, viaNum = (p, v) => `<input data-via="${p}" inputmode="decimal" value="${esc(v ?? '')}">`;
+const viaOpts = (list, cur) => list.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('');
+function viaSummary(c) {
+  if (!c.has) return '<p class="mute">Preencha a receita e os custos para ver os indicadores.</p>';
+  const fl = viaFlag(c);
+  return `<div class="obkpis viakp"><div class="obkpi"><small>Receita prevista</small><b>${obBrl(c.rev)}</b></div><div class="obkpi"><small>Custo total previsto</small><b>${obBrl(c.total)}</b></div><div class="obkpi"><small>Resultado estimado</small><b>${obBrl(c.result)}</b></div><div class="obkpi"><small>Margem estimada</small><b>${obPct(c.margin)}</b></div></div>
+  <p><span class="obbadge ${fl[1]}">${esc(fl[0])}</span></p>
+  <table class="obtbl"><tbody>${c.parts.filter(x => x[1] > 0).map(([l, v]) => `<tr><td>${l}</td><td class="r">${obBrl(v)}</td><td class="r mute">${c.total > 0 ? obPct(v / c.total * 100) : ''}</td></tr>`).join('')}<tr><td><b>Total dos custos</b></td><td class="r"><b>${obBrl(c.total)}</b></td><td></td></tr></tbody></table>
+  <p class="mute">${c.cost_m2 ? `Custo por m²: <b>${obBrl(c.cost_m2)}</b> · Preço por m²: <b>${obBrl(c.price_m2)}</b> · ` : ''}Acréscimo sobre o custo: <b>${obPct(c.markup)}</b>${c.monthly ? ` · Resultado por mês de obra: <b>${obBrl(c.monthly)}</b>` : ''}</p>
+  ${c.cap_gap != null ? `<p class="${c.cap_gap < 0 ? 'notice' : 'mute'}">Capital disponível ${obBrl(c.cap)} — ${c.cap_gap < 0 ? `faltam <b>${obBrl(-c.cap_gap)}</b> para cobrir os custos previstos.` : `cobre os custos previstos (sobra ${obBrl(c.cap_gap)}).`}</p>` : ''}`;
+}
+async function viaStepHtml() {
+  const o = S.via, d = o.d, i = d.ident, t = d.tec, f = d.fin, c = viaCalc(d);
+  if (o.step === 0) {
+    const { data } = await sb.from('budgets').select('id,number,version,client_name,title,total,status').order('created_at', { ascending: false }).limit(60), bl = data || [];
+    return `<div class="card obsec"><h3>Partir de um orçamento (opcional)</h3><p class="mute">Puxa cliente, obra, área, prazo, receita e custos do Gerador de Orçamentos, para você não digitar de novo.</p>
+      <label>Orçamento<select data-viaimp><option value="">— não usar —</option>${bl.map(b => `<option value="${b.id}"${b.id === o.row.budget_id ? ' selected' : ''}>${esc((b.number || 'Rascunho') + (b.version > 1 ? ' · v' + b.version : '') + ' — ' + (b.title || b.client_name || 'sem título') + ' — ' + obBrl(b.total))}</option>`).join('')}</select></label>
+      ${o.bud ? `<p class="mute">Origem: orçamento <b>${esc(o.bud.number || '')}</b>${o.bud.version > 1 ? ' v' + o.bud.version : ''}.${o.bud.mixed ? ' Os itens desse orçamento não têm composição detalhada; os custos diretos foram lançados em “Terceirizados e serviços” — redistribua entre materiais e mão de obra, se souber.' : ''}</p>` : ''}</div>
+      <div class="card obsec"><h3>Identificação</h3><div class="obgrid"><label class="s2">Nome do projeto<input data-via="ident.project_name" value="${esc(i.project_name)}" placeholder="Ex.: Residência Fernanda"></label>
+      <label>Cliente ou interessado${viaIn('ident.client_name', i.client_name)}</label><label>Tipo de empreendimento<select data-via="ident.study_type">${viaOpts(VIA_TIPOS, i.study_type)}</select></label>
+      <label>Localização${viaIn('ident.location', i.location, 'placeholder="Cidade / UF"')}</label><label>Responsável pela análise${viaIn('ident.owner', i.owner)}</label>
+      <label class="s2">Descrição da oportunidade<textarea data-via="ident.desc" rows="3">${esc(i.desc)}</textarea></label></div></div>`;
+  }
+  if (o.step === 1) return `<div class="card obsec"><h3>Características técnicas</h3><div class="obgrid"><label>Área construída (m²)${viaNum('tec.area_built', t.area_built)}</label><label>Área do terreno (m²)${viaNum('tec.area_land', t.area_land)}</label>
+      <label>Nº de pavimentos<input data-via="tec.floors" inputmode="numeric" value="${esc(t.floors)}"></label><label>Prazo estimado (meses)<input data-via="tec.months" inputmode="numeric" value="${esc(t.months)}"></label>
+      <label>Sistema construtivo${viaIn('tec.system', t.system, 'list="viasys"')}<datalist id="viasys"><option>Steel Frame</option><option>Alvenaria</option><option>Wood Frame</option><option>Concreto pré-moldado</option><option>Misto</option></datalist></label>
+      <label>Padrão de acabamento<select data-via="tec.padrao">${viaOpts(['Simples', 'Médio', 'Alto', 'Premium'], t.padrao)}</select></label>
+      <label class="s2">Condições do terreno${viaIn('tec.terrain', t.terrain, 'placeholder="Ex.: plano, aterro necessário, sondagem pendente"')}</label>
+      <label class="s2">Necessidades especiais / observações técnicas<textarea data-via="tec.special" rows="3">${esc(t.special)}</textarea></label></div></div>`;
+  if (o.step === 2) return `<div class="card obsec obint"><span class="obtag">USO INTERNO</span><h3>Informações financeiras</h3><p class="mute">Valores em reais (R$). Quem calcula é o sistema; nada aqui é estimado pela IA.</p><div class="obgrid">
+      <label class="s2">Valor estimado de venda ou contratação (receita)${viaNum('fin.revenue', f.revenue)}</label>
+      <label>Materiais${viaNum('fin.materials', f.materials)}</label><label>Mão de obra${viaNum('fin.labor', f.labor)}</label>
+      <label>Terceirizados e serviços${viaNum('fin.third', f.third)}</label><label>Administrativo e custos indiretos${viaNum('fin.admin', f.admin)}</label>
+      <label>Impostos, taxas e comissões${viaNum('fin.taxes', f.taxes)}</label><label>Reserva para imprevistos${viaNum('fin.contingency', f.contingency)}</label>
+      <label class="s2">Capital disponível para iniciar (opcional)${viaNum('fin.capital', f.capital)}</label></div></div><div class="card obsec" id="viasum"><h3>Indicadores</h3>${viaSummary(c)}</div>`;
+  return `<div class="card obsec"><h3>${esc(i.project_name || 'Estudo sem nome')}</h3><p class="mute">${esc(i.client_name || 'Sem cliente')} · ${esc(i.study_type || '')}${i.location ? ' · ' + esc(i.location) : ''}${pn(t.area_built) ? ' · ' + obNum(pn(t.area_built)) + ' m²' : ''}${t.system ? ' · ' + esc(t.system) : ''}${pn(t.months) ? ' · ' + pn(t.months) + ' meses' : ''}</p>${viaSummary(c)}</div>
+    <div class="card obsec"><h3>Próximas etapas</h3><p class="mute">Cenários (otimista, realista e pessimista), análise de riscos e parecer com IA, e o relatório em PDF entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
+}
+async function viaPaint() {
+  const o = S.via, r = o.row; view.classList.add('wide');
+  const body = await viaStepHtml();
+  view.innerHTML = crumbs([['Painel', '#res'], ['Viabilidade', '#via'], [r.isNew ? 'Novo estudo' : (o.d.ident.project_name || 'Estudo')]]) + `<div class="pagehead"><div><h2>${r.isNew ? 'Novo estudo de viabilidade' : esc(o.d.ident.project_name || 'Estudo de viabilidade')}</h2><p class="mute" id="viasaved">${r.isNew ? 'Ainda não salvo' : (o.dirty ? 'Alterações não salvas' : 'Salvo')}</p></div></div>
+  <nav class="obsteps" aria-label="Etapas do estudo">${VIA_STEPS.map((s, i) => `<button type="button" class="${i === o.step ? 'on' : ''}${i < o.step ? ' done' : ''}" data-viastep="${i}"><i>${i + 1}</i><span>${s}</span></button>`).join('')}</nav>
+  <div id="viabody">${body}</div>
+  <div class="obnav"><button type="button" class="ghost2" data-viaprev ${o.step === 0 ? 'hidden' : ''}>Voltar</button><button type="button" class="obsave" data-viasave>Salvar</button><button type="button" data-vianext ${o.step === VIA_STEPS.length - 1 ? 'hidden' : ''}>Avançar</button></div>`;
+}
+
+// ----- eventos
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset || t.dataset.via === undefined || !S.via) return;
+  setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; const s = $('#viasaved'); if (s) s.textContent = 'Alterações não salvas';
+  const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d));
+});
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.dataset || !S.via) return;
+  if (t.dataset.viaimp !== undefined) { if (t.value) await viaImport(t.value); else { S.via.row.budget_id = null; S.via.bud = null; S.via.dirty = true; viaPaint(); } return; }
+  if (t.dataset.via !== undefined && t.tagName === 'SELECT') { setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; }
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest && e.target.closest('[data-viastep],[data-viaprev],[data-vianext],[data-viasave],[data-viadel]'); if (!b) return; const D = b.dataset, o = S.via;
+  if (D.viadel !== undefined) { if (!await ask('Excluir este estudo de viabilidade e as análises dele?')) return; const { error } = await sb.from('viability_studies').delete().eq('id', D.viadel); if (error) return toast('Não foi possível excluir.', 1); toast('Estudo excluído.'); return viaList(); }
+  if (!o) return;
+  const go = async n => { if (o.dirty && !(await viaSave(true))) return; o.step = Math.max(0, Math.min(VIA_STEPS.length - 1, n)); viaPaint(); };
+  if (D.viasave !== undefined) { await viaSave(false); return; }
+  if (D.viastep !== undefined) return go(+D.viastep); if (D.viaprev !== undefined) return go(o.step - 1); if (D.vianext !== undefined) return go(o.step + 1);
+});

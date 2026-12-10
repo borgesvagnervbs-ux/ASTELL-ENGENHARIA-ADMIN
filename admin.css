@@ -413,3 +413,4 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .dosx>div:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .dosx .acts{flex-wrap:wrap}
 .dosx button[disabled]{opacity:.35;pointer-events:none}
+.viakp .obkpi{min-width:0}.viakp .obkpi b{font-size:clamp(.98rem,4.4vw,1.4rem);overflow-wrap:anywhere}
