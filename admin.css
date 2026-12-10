@@ -414,3 +414,7 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .dosx .acts{flex-wrap:wrap}
 .dosx button[disabled]{opacity:.35;pointer-events:none}
 .viakp .obkpi{min-width:0}.viakp .obkpi b{font-size:clamp(.98rem,4.4vw,1.4rem);overflow-wrap:anywhere}
+.viascnw{overflow-x:auto}.viascn th,.viascn td{padding:6px 4px}.viascn input.viasi{width:100%;min-width:56px;margin:0;min-height:36px;padding:0 6px;text-align:right}.viascn td.r{font-size:.9rem}.viascn tr.tot td{font-weight:700}
+.viabar{display:grid;grid-template-columns:1fr;gap:3px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.92rem}.viabar i{display:block;height:7px;border-radius:4px}.viabar i.neg{background:#dc2626aa}.viabar i.pos{background:#1fa855aa}.viabar b{text-align:right;font-size:.88rem}
+.viascn{table-layout:fixed;width:100%}.viascn td:first-child,.viascn th:first-child{width:31%;font-size:.8rem;line-height:1.2}.viascn input.viasi{min-width:0;padding:0 4px}.viascn td.r{font-size:.78rem;word-break:break-word}.viascn th.r{font-size:.82rem}
+.viascn .obbadge{padding:2px 6px;font-size:.68rem}

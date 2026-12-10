@@ -1,6 +1,6 @@
 // ASTELL VIABILITY — Estudo de viabilidade (painel admin). Etapa 1: cadastro em etapas, importação de um orçamento e indicadores calculados pelo sistema.
 // Carregado depois do admin.js (usa os mesmos helpers: S, sb, view, head, crumbs, esc, fmt, toast, ask, pn, r2, obBrl, obPct, obNum, obCalc, obBlank, obCfg, obMerge, setPath).
-const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Resumo'];
+const VIA_STEPS = ['Identificação', 'Características', 'Financeiro', 'Cenários', 'Resumo'];
 const VIA_TIPOS = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Outro'];
 const VIA_ST_C = { 'Rascunho': 'ob-gray', 'Analisado': 'ob-ok', 'Arquivado': 'ob-gray' };
 
@@ -9,7 +9,8 @@ const viaBlank = () => {
   return { row: { id, isNew: true, status: 'Rascunho', budget_id: null }, step: 0, dirty: false, bud: null,
     d: { ident: { project_name: '', client_name: '', study_type: VIA_TIPOS[0], location: '', owner: (S.profile && S.profile.name) || '', desc: '' },
       tec: { area_built: '', area_land: '', floors: '1', system: 'Steel Frame', padrao: 'Médio', months: '', terrain: '', special: '' },
-      fin: { revenue: '', materials: '', labor: '', third: '', admin: '', taxes: '', contingency: '', capital: '' } } };
+      fin: { revenue: '', materials: '', labor: '', third: '', admin: '', taxes: '', contingency: '', capital: '' },
+      scn: viaScnDef(), sim: { rev: '', mat: '', lab: '', third: '', delay: '', tgt: '15' } } };
 };
 
 // ----- cálculo (sem IA): tudo em JavaScript, a partir dos números informados
@@ -23,6 +24,54 @@ function viaCalc(d) {
 }
 // classificação objetiva pela margem (a IA, nas próximas etapas, só comenta — não decide)
 const viaFlag = c => !c.has || c.rev <= 0 ? ['Sem dados suficientes', 'ob-gray'] : c.margin >= 15 ? ['Margem saudável', 'ob-ok'] : c.margin >= 8 ? ['Margem apertada — revisar', 'ob-warn'] : c.result > 0 ? ['Margem muito baixa', 'ob-bad'] : ['Prejuízo projetado', 'ob-bad'];
+
+
+// ----- cenários e simulação (sem IA): mesmas regras de viaCalc, aplicando variações percentuais sobre os números informados
+const VIA_SC = [['opt', 'Otimista'], ['real', 'Realista'], ['pes', 'Pessimista']];
+const VIA_VAR = [['rev', 'Receita (%)'], ['mat', 'Materiais (%)'], ['lab', 'Mão de obra (%)'], ['third', 'Terceirizados (%)'], ['delay', 'Atraso da obra (meses)']];
+function viaScnDef() { return { opt: { rev: '3', mat: '-3', lab: '-3', third: '-3', delay: '0' }, real: { rev: '0', mat: '0', lab: '0', third: '0', delay: '0' }, pes: { rev: '-5', mat: '10', lab: '10', third: '10', delay: '2' } }; }
+// p: { rev, mat, lab, third, adm (todos em %), delay (meses) } — impostos acompanham a receita; custos administrativos crescem com o prazo; a reserva de imprevistos fica fixa
+function viaVar(d, p) {
+  const f = d.fin, m = pn(d.tec.months), k = x => 1 + pn(x) / 100;
+  return viaCalc({ ...d, fin: { ...f, revenue: pn(f.revenue) * k(p.rev), materials: pn(f.materials) * k(p.mat), labor: pn(f.labor) * k(p.lab), third: pn(f.third) * k(p.third),
+    admin: pn(f.admin) * k(p.adm) * (m > 0 ? (m + pn(p.delay)) / m : 1), taxes: pn(f.taxes) * k(p.rev) } });
+}
+// receita mínima para atingir a margem m (%): R = (custos que não dependem da receita) / (1 − m − alíquota de impostos)
+function viaMinRev(c, m) { const t = c.rev > 0 ? c.tax / c.rev : 0, den = 1 - m / 100 - t; return den > 0 ? r2((c.direct + c.cont + c.adm) / den) : null; }
+function viaSens(d) {   // impacto no resultado de uma variação de 10% em cada fator, do maior para o menor
+  const base = viaCalc(d), v = (l, p) => [l, r2(viaVar(d, p).result - base.result)];
+  return [v('Receita −10%', { rev: -10 }), v('Materiais +10%', { mat: 10 }), v('Mão de obra +10%', { lab: 10 }), v('Terceirizados +10%', { third: 10 }), v('Custos administrativos +10%', { adm: 10 }), v('Obra atrasa 2 meses', { delay: 2 })].filter(x => x[1] !== 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+}
+function viaScnTable(d, editable) {
+  const rows = (editable ? VIA_VAR : []).map(([k, l]) => `<tr><td>${l}</td>${VIA_SC.map(([s]) => `<td><input class="viasi" data-via="scn.${s}.${k}" inputmode="decimal" value="${esc(d.scn[s][k])}" aria-label="${l} — ${s}"></td>`).join('')}</tr>`).join('');
+  const out = [['Receita', 'rev'], ['Custo total', 'total'], ['Resultado', 'result'], ['Margem', 'margin']].map(([l, k]) => `<tr class="${k === 'result' ? 'tot' : ''}"><td>${l}</td>${VIA_SC.map(([s]) => `<td class="r" data-vc="${s}.${k}"></td>`).join('')}</tr>`).join('');
+  return `<div class="viascnw"><table class="obtbl viascn"><thead><tr><th></th>${VIA_SC.map(x => `<th class="r">${x[1]}</th>`).join('')}</tr></thead><tbody>${rows}${out}<tr><td></td>${VIA_SC.map(([s]) => `<td class="r" data-vc="${s}.flag"></td>`).join('')}</tr></tbody></table></div>`;
+}
+function viaScnFill(d) {   // atualiza só os números calculados (os campos digitados não são redesenhados)
+  VIA_SC.forEach(([s]) => { const c = viaVar(d, d.scn[s]), fl = viaFlag(c), set = (k, v, h) => document.querySelectorAll(`[data-vc="${s}.${k}"]`).forEach(el => { h ? el.innerHTML = v : el.textContent = v; });
+    set('rev', obBrl(c.rev)); set('total', obBrl(c.total)); set('result', obBrl(c.result)); set('margin', obPct(c.margin)); set('flag', `<span class="obbadge ${fl[1]}">${fl[1] === 'ob-ok' ? 'Saudável' : fl[1] === 'ob-warn' ? 'Apertada' : fl[1] === 'ob-bad' ? (c.result > 0 ? 'Baixa' : 'Prejuízo') : '—'}</span>`, 1); });
+  const b = $('#viasimout'); if (b) b.innerHTML = viaSimOut(d);
+  const a = $('#viabe'); if (a) a.innerHTML = viaBe(d);
+}
+function viaSimOut(d) {
+  const base = viaCalc(d), c = viaVar(d, d.sim), dr = r2(c.result - base.result), dm = c.margin - base.margin, sg = (n, f) => (n > 0 ? '+' : '') + f(n);
+  return `<div class="obkpis viakp"><div class="obkpi"><small>Resultado no cenário</small><b>${obBrl(c.result)}</b></div><div class="obkpi"><small>Margem no cenário</small><b>${obPct(c.margin)}</b></div><div class="obkpi"><small>Diferença no resultado</small><b>${sg(dr, obBrl)}</b></div><div class="obkpi"><small>Diferença na margem</small><b>${sg(r2(dm), x => obPct(x))}</b></div></div><p><span class="obbadge ${viaFlag(c)[1]}">${esc(viaFlag(c)[0])}</span></p>`;
+}
+function viaBe(d) {
+  const c = viaCalc(d), tg = pn(d.sim.tgt), be = viaMinRev(c, 0), mn = viaMinRev(c, tg), fall = be && c.rev > 0 ? (c.rev - be) / c.rev * 100 : null;
+  return `<table class="obtbl"><tbody><tr><td>Receita no ponto de equilíbrio (resultado zero)</td><td class="r">${be ? obBrl(be) : '—'}</td></tr>
+  ${fall != null ? `<tr><td>Queda de receita suportada até o equilíbrio</td><td class="r">${obPct(fall)}</td></tr>` : ''}
+  <tr><td>Preço mínimo para a margem desejada de ${obPct(tg)}</td><td class="r">${mn ? obBrl(mn) : '—'}</td></tr>
+  ${mn && c.rev > 0 ? `<tr><td>Diferença para a receita prevista</td><td class="r">${obBrl(r2(c.rev - mn))}</td></tr>` : ''}</tbody></table>`;
+}
+function viaStepScn(d) {
+  const c = viaCalc(d); if (!c.has) return '<div class="card obsec"><h3>Cenários</h3><p class="mute">Preencha a receita e os custos na etapa <b>Financeiro</b> para simular cenários.</p></div>';
+  const sens = viaSens(d), mx = Math.max(1, ...sens.map(x => Math.abs(x[1])));
+  return `<div class="card obsec"><h3>Cenários</h3><p class="mute">Variações em % sobre os valores informados. Impostos acompanham a receita, o custo administrativo cresce com o atraso e a reserva de imprevistos fica fixa. Pode editar as variações.</p>${viaScnTable(d, true)}</div>
+  <div class="card obsec"><h3>E se…?</h3><p class="mute">Teste uma alteração e veja o resultado na hora. Ex.: aço +10% (materiais), mão de obra +15%, obra atrasa 2 meses.</p><div class="obgrid obg3">${VIA_VAR.map(([k, l]) => `<label>${l}<input data-via="sim.${k}" inputmode="decimal" value="${esc(d.sim[k])}" placeholder="0"></label>`).join('')}</div><div id="viasimout">${viaSimOut(d)}</div></div>
+  <div class="card obsec"><h3>O que mais pesa no resultado</h3><p class="mute">Efeito no resultado de cada variação, do maior para o menor.</p>${sens.map(([l, v]) => `<div class="viabar"><span>${l}</span><i style="width:${Math.max(4, Math.abs(v) / mx * 100)}%" class="${v < 0 ? 'neg' : 'pos'}"></i><b>${(v > 0 ? '+' : '') + obBrl(v)}</b></div>`).join('') || '<p class="mute">Sem dados.</p>'}</div>
+  <div class="card obsec"><h3>Equilíbrio e preço mínimo</h3><label>Margem desejada (%)<input data-via="sim.tgt" inputmode="decimal" value="${esc(d.sim.tgt)}"></label><div id="viabe">${viaBe(d)}</div></div>`;
+}
 
 // ----- importação de um orçamento do Gerador
 async function viaImport(id) {
@@ -53,7 +102,7 @@ async function viaRender() {
     const { data, error } = await sb.from('viability_studies').select('*').eq('id', arg).single();
     if (error || !data) { view.innerHTML = head('Viabilidade', null) + '<p class="empty">Estudo não encontrado.</p>'; return; }
     const d = viaBlank().d, sv = data.data || {};
-    ['ident', 'tec', 'fin'].forEach(k => Object.assign(d[k], sv[k] || {}));
+    ['ident', 'tec', 'fin', 'sim'].forEach(k => Object.assign(d[k], sv[k] || {})); if (sv.scn) VIA_SC.forEach(([k]) => Object.assign(d.scn[k], sv.scn[k] || {}));
     S.via = { row: { id: data.id, isNew: false, status: data.status, budget_id: data.budget_id }, step: 0, dirty: false, bud: sv.bud || null, d }; viaPaint();
   } catch (e) { view.innerHTML = head('Viabilidade', null) + `<p class="empty">${esc(/viability_/.test(e.message || '') ? 'Rode o schema_v44.sql no Supabase para habilitar o módulo de Viabilidade.' : (e.message || 'Não foi possível carregar.'))}</p>`; }
 }
@@ -71,7 +120,7 @@ async function viaList() {
 async function viaSave(quiet) {
   const o = S.via, i = o.d.ident;
   if (!String(i.project_name || '').trim()) { toast('Informe o nome do projeto.', 1); return false; }
-  const p = { project_name: i.project_name.trim(), client_name: i.client_name || null, study_type: i.study_type || null, location: i.location || null, budget_id: o.row.budget_id || null, status: o.row.status, updated_at: new Date().toISOString(), data: { ident: o.d.ident, tec: o.d.tec, fin: o.d.fin, bud: o.bud || null } };
+  const p = { project_name: i.project_name.trim(), client_name: i.client_name || null, study_type: i.study_type || null, location: i.location || null, budget_id: o.row.budget_id || null, status: o.row.status, updated_at: new Date().toISOString(), data: { ident: o.d.ident, tec: o.d.tec, fin: o.d.fin, scn: o.d.scn, sim: o.d.sim, bud: o.bud || null } };
   const r = o.row.isNew ? await sb.from('viability_studies').insert({ id: o.row.id, ...p }) : await sb.from('viability_studies').update(p).eq('id', o.row.id);
   if (r.error) { toast('Não foi possível salvar: ' + (r.error.message || ''), 1); return false; }
   o.row.isNew = false; o.dirty = false; const el = $('#viasaved'); if (el) el.textContent = 'Salvo'; if (!quiet) toast('Estudo salvo.');
@@ -115,8 +164,9 @@ async function viaStepHtml() {
       <label>Terceirizados e serviços${viaNum('fin.third', f.third)}</label><label>Administrativo e custos indiretos${viaNum('fin.admin', f.admin)}</label>
       <label>Impostos, taxas e comissões${viaNum('fin.taxes', f.taxes)}</label><label>Reserva para imprevistos${viaNum('fin.contingency', f.contingency)}</label>
       <label class="s2">Capital disponível para iniciar (opcional)${viaNum('fin.capital', f.capital)}</label></div></div><div class="card obsec" id="viasum"><h3>Indicadores</h3>${viaSummary(c)}</div>`;
+  if (o.step === 3) return viaStepScn(d);
   return `<div class="card obsec"><h3>${esc(i.project_name || 'Estudo sem nome')}</h3><p class="mute">${esc(i.client_name || 'Sem cliente')} · ${esc(i.study_type || '')}${i.location ? ' · ' + esc(i.location) : ''}${pn(t.area_built) ? ' · ' + obNum(pn(t.area_built)) + ' m²' : ''}${t.system ? ' · ' + esc(t.system) : ''}${pn(t.months) ? ' · ' + pn(t.months) + ' meses' : ''}</p>${viaSummary(c)}</div>
-    <div class="card obsec"><h3>Próximas etapas</h3><p class="mute">Cenários (otimista, realista e pessimista), análise de riscos e parecer com IA, e o relatório em PDF entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
+    ${c.has ? `<div class="card obsec"><h3>Cenários</h3>${viaScnTable(d, false)}</div>` : ''}<div class="card obsec"><h3>Próximas etapas</h3><p class="mute">Análise de riscos e parecer com IA, e o relatório em PDF entram nas próximas etapas. Este estudo fica salvo e será reaproveitado.</p></div>`;
 }
 async function viaPaint() {
   const o = S.via, r = o.row; view.classList.add('wide');
@@ -125,13 +175,14 @@ async function viaPaint() {
   <nav class="obsteps" aria-label="Etapas do estudo">${VIA_STEPS.map((s, i) => `<button type="button" class="${i === o.step ? 'on' : ''}${i < o.step ? ' done' : ''}" data-viastep="${i}"><i>${i + 1}</i><span>${s}</span></button>`).join('')}</nav>
   <div id="viabody">${body}</div>
   <div class="obnav"><button type="button" class="ghost2" data-viaprev ${o.step === 0 ? 'hidden' : ''}>Voltar</button><button type="button" class="obsave" data-viasave>Salvar</button><button type="button" data-vianext ${o.step === VIA_STEPS.length - 1 ? 'hidden' : ''}>Avançar</button></div>`;
+  if (o.step >= 3 && viaCalc(o.d).has) viaScnFill(o.d);
 }
 
 // ----- eventos
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset || t.dataset.via === undefined || !S.via) return;
   setPath(S.via.d, t.dataset.via, t.value); S.via.dirty = true; const s = $('#viasaved'); if (s) s.textContent = 'Alterações não salvas';
-  const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d));
+  const sum = $('#viasum'); if (sum) sum.innerHTML = '<h3>Indicadores</h3>' + viaSummary(viaCalc(S.via.d)); if (S.via.step === 3) viaScnFill(S.via.d);
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (!t.dataset || !S.via) return;
