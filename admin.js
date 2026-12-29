@@ -957,7 +957,7 @@ const OB_TIPO = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Serviço 
 const OB_PROJ = ['Projeto preliminar', 'Projeto arquitetônico aprovado', 'Projetos executivos disponíveis', 'Projeto ainda em desenvolvimento'];
 const OB_PADRAO = ['Simples', 'Médio', 'Alto', 'Premium'];
 const OB_UN = ['m²', 'm³', 'm', 'un', 'vb', 'kg', 'h', 'dia', 'mês', 'conjunto'];
-const OB_STAGES = ['Preliminares', 'Fundação e Infraestrutura', 'Estrutura', 'Fechamentos', 'Cobertura', 'Forros', 'Instalações', 'Esquadrias', 'Impermeabilização', 'Revestimentos', 'Pintura', 'Acabamentos', 'Entrega', 'Gestão e engenharia'];
+const OB_STAGES = ['Preliminares', 'Fundação e Infraestrutura', 'Estrutura', 'Fechamentos', 'Cobertura', 'Forros', 'Instalações', 'Aberturas', 'Impermeabilização', 'Revestimentos', 'Pintura', 'Acabamentos', 'Entrega', 'Gestão e engenharia'];
 const OB_STEPS = ['Identificação', 'Projeto', 'Serviços e custos', 'Preço', 'Prazo e pagamento', 'Escopo e textos', 'Revisão e PDF'];
 const OB_COMP_T = ['Material', 'Mão de obra', 'Equipamento', 'Outros'];
 const OB_CFG0 = {
@@ -971,7 +971,11 @@ const OB_CFG0 = {
     cobertura: ['Cerâmica', 'Metálica', 'Termoacústica/Sanduíche'],
     forro: ['Drywall', 'PVC', 'Amadeirado'],
     estrutura: ['Steel Frame', 'Concreto Armado', 'Wood Frame', 'Estrutura Pré-Moldada', 'Aço Laminado'],
-    spec: ['Material e Mão de Obra', 'Material', 'Mão de Obra'],
+    spec: ['Material e Mão de Obra', 'Material', 'Mão de Obra', 'Fornecida pelo Cliente'],
+    instal: ['Elétrica', 'Hidráulica', 'Hidrossanitária', 'Climatização', 'Internet', 'Automação', 'Gás', 'PPCI', 'Luminotécnico'],
+    abMatExt: ['Alumínio', 'PVC', 'Madeira', 'Aço/Ferro', 'Fornecido pelo Cliente'],
+    abLinha: ['Linha 25/Modular (Econômica)', 'Linha 32/Modular', 'Linha Suprema', 'Linha Gold', 'Linha de Alto Padrão/Minimalistas'],
+    abMatInt: ['Linha Pet', 'PVC', 'WPC', 'Madeira', 'MDF', 'MDP', 'Fornecida pelo Cliente'],
     prelim: ['Limpeza do Terreno', 'Roçada e Capinada', 'Demolições', 'Movimentação de Terra', 'Locação da Obra', 'Instalação de Canteiro', 'Tapumes e Fechamento', 'Ligações Provisórias', 'Placa de Identificação', 'Transporte e Mobilização']
   },
   about: 'A Astell Engenharia atua desde o desenvolvimento do projeto até a execução, com foco em engenharia, gestão de processos, qualidade, sustentabilidade e industrialização da construção. Busca entregar obras com maior previsibilidade, menor desperdício e soluções adequadas a cada projeto.',
@@ -994,8 +998,8 @@ const OB_CFG0 = {
 };
 const obNumV = r => (r.number || '') + (r.version > 1 ? ' · v' + r.version : '');
 const obFixSt = (d, edit) => {
-  (d.stages || []).forEach(st => { if (st.name === 'Fundação') st.name = 'Fundação e Infraestrutura'; (st.items || []).forEach(it => {
-    if (norm(st.name) === 'fechamentos' && !it.sub) it.sub = 'Externo';
+  (d.stages || []).forEach(st => { if (st.name === 'Fundação') st.name = 'Fundação e Infraestrutura'; if (st.name === 'Esquadrias') st.name = 'Aberturas'; (st.items || []).forEach(it => {
+    if (obSubs(st) && !obSubs(st).includes(it.sub)) it.sub = obSubs(st)[0];
     if (!(it.comp && it.comp.length) && pn(it.cost) > 0) { it.comp = [{ t: 'Outros', d: 'Custo unitário informado', q: '1', p: String(it.cost) }]; it.cost = ''; }
     if (edit) {   // a tela não tem mais Qtd., Unid. nem Qtd. por unid.: embute esses multiplicadores no preço do insumo (o total não muda)
       const qty = pn(it.qty); (it.comp || []).forEach(l => { const m = pn(l.q) * (qty > 0 ? qty : 1); if (m !== 1) l.p = String(r2(m * pn(l.p))).replace('.', ','); l.q = '1'; }); if (qty > 0) it.qty = '1'; } }); });
@@ -1045,7 +1049,9 @@ async function obCfg() {
   if (S.obCfg) return S.obCfg;
   const { data, error } = await sb.from('budget_settings').select('value').eq('key', 'cfg').maybeSingle();
   if (error) throw new Error('Rode o schema_v38.sql no Supabase para habilitar o Gerador de Orçamentos.');
-  S.obCfg = obMerge(OB_CFG0, (data && data.value) || {}); return S.obCfg;
+  S.obCfg = obMerge(OB_CFG0, (data && data.value) || {});
+  Object.entries(OB_CFG0.lists).forEach(([k, def]) => { const l = S.obCfg.lists[k] = S.obCfg.lists[k] || []; def.forEach(x => { if (!l.some(y => norm(y) === norm(x))) l.push(x); }); });   // opções novas do sistema entram mesmo que a lista já tenha sido salva
+  return S.obCfg;
 }
 const OB_LIST_COLS = 'id,root_id,version,number,status,modality,client_name,title,total,valid_until,sent_at,approved_at,created_at,updated_at';
 function obPayload() {
@@ -1177,8 +1183,8 @@ function obStepHtml() {
 }
 const obCb = (list, path, val, ph) => `<div class="obcb"><input data-ob="${path}" data-obcbl="${list}" value="${esc(val ?? '')}" placeholder="${esc(ph || '')}" autocomplete="off"><ul class="obcbl" hidden></ul></div>`;
 const obIsPre = s => norm(s.name) === 'preliminares';
-const obSubs = s => norm(s.name) === 'fechamentos' ? ['Externo', 'Interno'] : null;
-const obStList = (s, it) => norm(s.name) === 'fechamentos' ? (it && it.sub === 'Interno' ? 'fechInt' : 'fechExt') : ({ preliminares: 'prelim', 'fundacao e infraestrutura': 'foundation', fundacao: 'foundation', estrutura: 'estrutura', cobertura: 'cobertura', forros: 'forro' })[norm(s.name)];
+const obSubs = s => ({ fechamentos: ['Externo', 'Interno'], aberturas: ['Externa', 'Interna'] })[norm(s.name)] || null;
+const obStList = (s, it) => norm(s.name) === 'fechamentos' ? (it && it.sub === 'Interno' ? 'fechInt' : 'fechExt') : ({ preliminares: 'prelim', 'fundacao e infraestrutura': 'foundation', fundacao: 'foundation', estrutura: 'estrutura', cobertura: 'cobertura', forros: 'forro', 'instalacoes': 'instal' })[norm(s.name)];
 function obCbShow(inp, all) {
   const ul = inp.nextElementSibling, list = ((S.obCfg && S.obCfg.lists) || {})[inp.dataset.obcbl] || [], q = all ? '' : norm(inp.value.trim()), f = list.filter(x => norm(x).includes(q));
   if (!f.length && inp.dataset.obcbl === 'spec') { ul.hidden = true; return; }
@@ -1187,13 +1193,15 @@ function obCbShow(inp, all) {
 async function obLearn() {   // tipos digitados que ainda não existem entram na lista ao salvar
   const o = S.ob, cfg = S.obCfg; if (!o || !cfg) return; cfg.lists = cfg.lists || {}; let ch = false;
   const add = (k, v) => { v = String(v || '').trim(); if (!v) return; const l = (cfg.lists[k] = cfg.lists[k] || []); if (!l.some(x => norm(x) === norm(v))) { l.push(v); ch = true; } };
-  add('foundation', o.d.obra.foundation); o.d.stages.forEach(s => s.items.forEach(it => { const k = obStList(s, it); if (k) add(k, it.desc); }));
+  add('foundation', o.d.obra.foundation); o.d.stages.forEach(s => s.items.forEach(it => { const k = obStList(s, it); if (k) add(k, it.desc); if (norm(s.name) === 'aberturas') { const ab = obAb(it); add(it.sub === 'Interna' ? 'abMatInt' : 'abMatExt', it.mat); if (ab.linha) { add('abLinha', it.lin); } } }));
   if (ch) await sb.from('budget_settings').upsert({ key: 'cfg', value: cfg, updated_at: new Date().toISOString() });
 }
 const obStageOk = s => (s.items || []).some(it => String(it.desc || '').trim()) && (s.items || []).every(it => String(it.desc || '').trim() || obIsBlank(it));
+const obAb = it => { const m = norm(it.mat), ext = it.sub !== 'Interna'; return { ext, linha: ext && (m === 'aluminio' || m === 'pvc'), cor: ext && m !== 'fornecido pelo cliente', corInt: !ext && !!m ? (m === 'linha pet' ? 'COR BRANCA' : 'COR INDICADA PELO CLIENTE') : '' }; };
 const obBlankItem = (s, sub) => ({ desc: '', unit: '', qty: '1', cost: '', spec: '', comp: [], ...(sub ? { sub } : {}) });
 const OB_COB = { metalica: ['Material da telha', ['Aço', 'Alumínio', 'Galvalume']], 'termoacustica/sanduiche': ['Núcleo', ['EPS', 'PUR', 'PIR']] };
-const obItemName = it => { let n = String(it.desc || '').trim(); if (!n) return n; if (it.sub) n += ` (${it.sub})`; const k = norm(it.desc), o = OB_COB[k] ? [it.o1, k === 'termoacustica/sanduiche' ? it.o2 : ''].filter(Boolean).join(', ') : ''; if (o) n += ' — ' + o; const iso = [it.iso1 ? 'Isolamento Acústico (Lã Mineral/Vidro)' : '', it.iso2 ? 'Isolamento Acústico (Lã Mineral/Pet)' : ''].filter(Boolean); return iso.length ? n + ' + ' + iso.join(' + ') : n; };
+const obItemName = it => { let n = String(it.desc || '').trim(); if (!n) return n; if (it.sub) n += ` (${it.sub})`; const k = norm(it.desc), o = OB_COB[k] ? [it.o1, k === 'termoacustica/sanduiche' ? it.o2 : ''].filter(Boolean).join(', ') : ''; if (o) n += ' — ' + o; if (it.sub === 'Externa' || it.sub === 'Interna') { const ab = obAb(it), x = [it.mat, ab.linha ? it.lin : '', ab.linha && it.vid ? 'vidro ' + it.vid : '', ab.cor && it.cor ? 'cor ' + it.cor.toLowerCase() : '', ab.corInt ? ab.corInt.toLowerCase() : ''].filter(Boolean); if (x.length) n += ' — ' + x.join(', '); }
+  const iso = [it.iso1 ? 'Isolamento Acústico (Lã Mineral/Vidro)' : '', it.iso2 ? 'Isolamento Acústico (Lã Mineral/Pet)' : ''].filter(Boolean); return iso.length ? n + ' + ' + iso.join(' + ') : n; };
 const obIsBlank = it => !String(it.desc || '').trim() && !pn(it.cost) && !(it.comp && it.comp.length) && !String(it.spec || '').trim();
 const obPayRows = () => S.ob.d.payment.schedule.map((s, i) => `<div class="obit obpayrow"><label class="s2">Descrição<input data-ob="payment.schedule.${i}.d" value="${esc(s.d)}"></label><label>%<input data-ob="payment.schedule.${i}.pct" inputmode="decimal" value="${esc(s.pct)}"></label><button type="button" class="obx" data-obpaydel="${i}" aria-label="Remover">×</button></div>`).join('');
 function obServices() {
@@ -1206,12 +1214,20 @@ function obServices() {
       ${subs ? '' : `<div class="obadds">${opts.length && obStList(s) !== 'foundation' ? `<select data-obcatadd="${i}"><option value="">+ Serviço do banco…</option>${opts.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.unit)})</option>`).join('')}</select>` : ''}<button type="button" class="obplus" data-obitemadd="${i}" aria-label="Adicionar mais um serviço" title="Adicionar mais um serviço">+</button>${i >= OB_STAGES.length ? `<button type="button" class="link danger" data-obstagedel="${i}">Remover etapa</button>` : ''}</div>`}</details>`; }).join('') +
     `<div class="card obsec"><div class="obgrid"><label class="s2">Nova etapa personalizada<input id="obnewstage" placeholder="Nome da etapa"></label></div><button type="button" class="ghost2" data-obstageadd>+ Adicionar etapa</button></div><datalist id="obun">${OB_UN.map(u => `<option value="${u}">`).join('')}</datalist>`;
 }
+function obAbHtml(p, it) {
+  const ab = obAb(it), sel = (path, lab, list, cur) => `<label>${lab}<select data-ob="${path}"><option value="">Escolha…</option>${list.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+  return `<div class="obab"><label>Material${obCb(ab.ext ? 'abMatExt' : 'abMatInt', p + '.mat', it.mat, 'Digite ou escolha o material')}</label>
+    ${ab.linha ? `<label>Linha${obCb('abLinha', p + '.lin', it.lin, 'Digite ou escolha a linha')}</label>${sel(p + '.vid', 'Espessura do vidro', ['4mm', '6mm', '8mm', '10mm'], it.vid)}` : ''}
+    ${ab.cor ? sel(p + '.cor', 'Cor', ['Preto', 'Branco', 'A Definir pelo Cliente'], it.cor) : ''}
+    ${ab.corInt ? `<label>Cor<input value="${ab.corInt}" disabled></label>` : ''}</div>`;
+}
 function obItemHtml(i, j, it) {
   const p = `stages.${i}.items.${j}`, hasC = it.comp && it.comp.length, st = S.ob.d.stages[i], lk = obStList(st, it), k = norm(it.desc), cob = lk === 'cobertura' ? OB_COB[k] : null;
   const sel = (path, lab, list, cur) => `<label>${lab}<select data-ob="${path}"><option value="">Escolha…</option>${list.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
   return `<div class="obitem"><div class="obit obit1"><label class="obsv">Serviço${lk ? obCb(lk, p + '.desc', it.desc, 'Digite ou escolha o serviço') : `<input data-ob="${p}.desc" value="${esc(it.desc)}" placeholder="Descrição do serviço">`}</label>
     <button type="button" class="obx" data-obitemdel="${i}.${j}" aria-label="Remover serviço">×</button></div>
     ${cob ? `<div class="obit obit2">${sel(p + '.o1', cob[0], cob[1], it.o1)}${k === 'termoacustica/sanduiche' ? sel(p + '.o2', 'Espessura', ['20mm', '30mm', '50mm'], it.o2) : ''}</div>` : ''}
+    ${norm(st.name) === 'aberturas' ? obAbHtml(p, it) : ''}
     ${lk === 'forro' ? `<div class="obisos"><label class="obchk"><input type="checkbox" data-obchk="${p}.iso1"${it.iso1 ? ' checked' : ''}> Isolamento Acústico (Lã Mineral/Vidro)</label><label class="obchk"><input type="checkbox" data-obchk="${p}.iso2"${it.iso2 ? ' checked' : ''}> Isolamento Acústico (Lã Mineral/Pet)</label></div>` : ''}
     <details class="obcomp" data-comp="${i}.${j}" ${(it._o !== undefined ? it._o : true) ? 'open' : ''}><summary>Composição detalhada${hasC ? ` (${it.comp.length} insumos)` : ''}</summary>${(it.comp || []).map((l, k) => { const q = `${p}.comp.${k}`; return `<div class="obit obcl"><label>Tipo<select data-ob="${q}.t">${obSelOpts(OB_COMP_T, l.t)}</select></label><label>Insumo<input data-ob="${q}.d" value="${esc(l.d)}"></label><label>Preço (R$)<input data-ob="${q}.p" inputmode="decimal" value="${esc(l.p)}"></label><button type="button" class="obx" data-obcompdel="${i}.${j}.${k}" aria-label="Remover insumo">×</button></div>`; }).join('')}<button type="button" class="ghost2" data-obcompadd="${i}.${j}">+ Adicionar insumo</button></details>
     <label class="obspec">Especificação para a proposta (opcional)${obCb('spec', p + '.spec', it.spec, 'Escolha ou digite')}</label></div>`;
@@ -1578,10 +1594,10 @@ document.addEventListener('toggle', e => {
   else if (t.matches('details.obcomp')) { const [i, j] = (t.dataset.comp || '').split('.').map(Number), it = S.ob.d.stages[i] && S.ob.d.stages[i].items[j]; if (it) it._o = t.open; }
 }, true);
 document.addEventListener('input', e => { const t = e.target; if (t && t.dataset && t.dataset.obcbl !== undefined) obCbShow(t); });
-document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || !S.ob) return; if (t.dataset.obchk !== undefined) { if (obGuard()) { t.checked = !t.checked; return; } setPath(S.ob.d, t.dataset.obchk, t.checked); obDirty(); } else if (t.dataset.obcbl === 'cobertura') obPaint(); });
+document.addEventListener('change', e => { const t = e.target; if (!t || !t.dataset || !S.ob) return; if (t.dataset.obchk !== undefined) { if (obGuard()) { t.checked = !t.checked; return; } setPath(S.ob.d, t.dataset.obchk, t.checked); obDirty(); } else if (['cobertura', 'abMatExt', 'abMatInt'].includes(t.dataset.obcbl)) obPaint(); });
 document.addEventListener('focusin', e => { const t = e.target; if (t && t.dataset && t.dataset.obcbl !== undefined) obCbShow(t, true); });
 document.addEventListener('focusout', e => { const t = e.target; if (t && t.dataset && t.dataset.obcbl !== undefined && t.nextElementSibling) t.nextElementSibling.hidden = true; });
-document.addEventListener('mousedown', e => { const li = e.target.closest && e.target.closest('.obcbl li[data-v]'); if (!li) return; e.preventDefault(); const box = li.closest('.obcb'), inp = box.querySelector('input'); inp.value = li.dataset.v; inp.dispatchEvent(new Event('input', { bubbles: true })); box.querySelector('.obcbl').hidden = true; if (inp.dataset.obcbl === 'cobertura') obPaint(); });
+document.addEventListener('mousedown', e => { const li = e.target.closest && e.target.closest('.obcbl li[data-v]'); if (!li) return; e.preventDefault(); const box = li.closest('.obcb'), inp = box.querySelector('input'); inp.value = li.dataset.v; inp.dispatchEvent(new Event('input', { bubbles: true })); box.querySelector('.obcbl').hidden = true; if (['cobertura', 'abMatExt', 'abMatInt'].includes(inp.dataset.obcbl)) obPaint(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && e.target.dataset && e.target.dataset.obcbl !== undefined) e.target.nextElementSibling.hidden = true; });
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-obstep],[data-obprev],[data-obnext],[data-obsave],[data-obstageadd],[data-obstagedel],[data-obitemadd],[data-obitemdel],[data-obcompadd],[data-obcompdel],[data-obpayadd],[data-obpaydel],[data-obcoverdel],[data-obpdf],[data-obpdfcur],[data-obdup],[data-obdel],[data-obnewver],[data-occsave],[data-occedit],[data-occdel],[data-occcancel],[data-obcfgsave]');

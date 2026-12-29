@@ -481,3 +481,9 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obit.obcl{grid-template-columns:104px minmax(0,1fr) 92px 40px;gap:0 8px}
 .obit.obcl label{font-size:.78rem}
 @media(max-width:700px){.obit.obit1{grid-template-columns:minmax(0,1fr) 40px}.obit.obcl{grid-template-columns:112px minmax(0,1fr) 74px 40px;gap:0 6px}.obit.obcl select,.obit.obcl input{padding:10px 6px}}
+
+/* aberturas: material, linha, vidro e cor */
+.obab{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;margin:4px 0 6px}
+.obab label{margin:6px 0 2px}
+.obab label:first-child{grid-column:1/-1}
+@media(max-width:700px){.obab{grid-template-columns:1fr 1fr}}
