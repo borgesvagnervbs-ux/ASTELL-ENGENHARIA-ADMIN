@@ -466,10 +466,18 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obsubd{margin:10px 14px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:12px;background:rgba(255,255,255,.02)}
 .obsubd>summary{padding:12px 14px;cursor:pointer;list-style:none;font-weight:600;display:flex;align-items:center;gap:8px}
 .obsubd>summary::-webkit-details-marker{display:none}
-.obsubd>summary::before{content:'▸';color:#2fbf8a;transition:transform .15s}
-.obsubd[open]>summary::before{transform:rotate(90deg)}
 .obsubd[open]>summary{border-bottom:1px solid var(--line,rgba(255,255,255,.14))}
 .obsubd>.obitem,.obsubd>.obadds{margin:0 12px}
 .obisos{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 .obchk{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}
 .obchk input{width:auto;min-height:0;margin:0}
+
+/* orçamento: setinha verde, visto da etapa, linha única de insumo e do serviço */
+.obstage>summary{list-style:none}
+.obstage>summary::before,.obsubd>summary::before{content:'▶';color:var(--gold);font-size:.8rem;transform:none;transition:none;flex:0 0 auto}
+.obstage[open]>summary::before,.obsubd[open]>summary::before{content:'▼'}
+.obsub.obok{color:#2fbf8a;font-size:1.3rem;font-weight:800;min-width:1.2em;text-align:right}
+.obit.obit1{grid-template-columns:minmax(0,1fr) 40px}
+.obit.obcl{grid-template-columns:104px minmax(0,1fr) 92px 40px;gap:0 8px}
+.obit.obcl label{font-size:.78rem}
+@media(max-width:700px){.obit.obit1{grid-template-columns:minmax(0,1fr) 40px}.obit.obcl{grid-template-columns:112px minmax(0,1fr) 74px 40px;gap:0 6px}.obit.obcl select,.obit.obcl input{padding:10px 6px}}
