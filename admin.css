@@ -461,3 +461,15 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obit.obit2{grid-template-columns:1fr 1fr}
 .obit.obit1 .obsv{grid-column:auto}
 @media(max-width:700px){.obit.obit1{grid-template-columns:minmax(0,1fr) 62px 72px 40px;gap:0 6px}.obit.obit2{grid-template-columns:1fr 1fr}.obit.obit1 label{font-size:.78rem}}
+
+/* orçamento: submenus Externo/Interno, extras da cobertura e checkboxes do forro */
+.obsubd{margin:10px 14px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:12px;background:rgba(255,255,255,.02)}
+.obsubd>summary{padding:12px 14px;cursor:pointer;list-style:none;font-weight:600;display:flex;align-items:center;gap:8px}
+.obsubd>summary::-webkit-details-marker{display:none}
+.obsubd>summary::before{content:'▸';color:#2fbf8a;transition:transform .15s}
+.obsubd[open]>summary::before{transform:rotate(90deg)}
+.obsubd[open]>summary{border-bottom:1px solid var(--line,rgba(255,255,255,.14))}
+.obsubd>.obitem,.obsubd>.obadds{margin:0 12px}
+.obisos{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.obchk{display:flex;align-items:center;gap:8px;margin:0;font-weight:400}
+.obchk input{width:auto;min-height:0;margin:0}
