@@ -445,3 +445,13 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .viatabs{display:flex;gap:8px;margin:12px 0}
 .viatabs button{padding:8px 14px;border-radius:999px;border:1px solid var(--line,rgba(255,255,255,.18));background:transparent;color:inherit;font:inherit;cursor:pointer}
 .viatabs button.on{background:#2fbf8a;border-color:#2fbf8a;color:#06131f;font-weight:600}
+
+/* gerador de orçamentos: lista com filtro (tipo de fundação / serviços preliminares) e botão + */
+.obcb{position:relative}
+.obcbl{position:absolute;left:0;right:0;top:100%;z-index:30;margin:4px 0 0;padding:4px;list-style:none;max-height:240px;overflow:auto;background:var(--card,#0f1c2b);border:1px solid var(--line,rgba(255,255,255,.18));border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.obcbl li{padding:10px 12px;border-radius:8px;cursor:pointer;font-weight:400}
+.obcbl li:hover{background:rgba(47,191,138,.18)}
+.obcbl li.none{cursor:default;color:var(--mute,#8fa0b3);font-size:.9rem}.obcbl li.none:hover{background:none}
+.obplus{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin:10px 0;border:0;border-radius:12px;background:#2fbf8a;color:#06131f;font-size:2rem;font-weight:700;line-height:1;cursor:pointer}
+.obplus:active{filter:brightness(.92)}
+.obpre{margin:8px 14px 0}
