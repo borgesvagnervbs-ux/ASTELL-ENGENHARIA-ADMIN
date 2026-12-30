@@ -1037,9 +1037,10 @@ const obStageDirect = st => r2((st.items || []).filter(it => !obFc(st, it)).redu
 const obStItems = s => (s.items || []).filter(it => !obFc(s, it)).concat(Object.keys(s.fc || {}).filter(k => s.fc[k] && (k === 'all' || (obSubs(s) || []).includes(k))).map(k => ({ desc: obFcTxt(s, k), qty: '1', comp: [] })));
 function obCalc(d) {
   const P = d.pricing || {}, direct = r2((d.stages || []).reduce((a, s) => a + obStageDirect(s), 0));
-  const indirect = r2(direct * pn(P.indirect) / 100), s1 = r2(direct + indirect), cont = r2(s1 * pn(P.contingency) / 100), s2 = r2(s1 + cont), adm = r2(s2 * pn(P.admin) / 100), cost = r2(s2 + adm);
-  const rate = (pn(P.tax) + pn(P.commission) + pn(P.margin)) / 100, ok = rate < 1 && direct > 0, price = ok ? r2(cost / (1 - rate)) : 0;
-  const tax = r2(price * pn(P.tax) / 100), comm = r2(price * pn(P.commission) / 100), margin = r2(price - cost - tax - comm);
+  const fin = pn(P.final) > 0, k = fin ? 0 : 1;   // com "Custo final" informado, ele é o preço da proposta (sem percentuais)
+  const indirect = r2(direct * pn(P.indirect) * k / 100), s1 = r2(direct + indirect), cont = r2(s1 * pn(P.contingency) * k / 100), s2 = r2(s1 + cont), adm = r2(s2 * pn(P.admin) * k / 100), cost = r2(s2 + adm);
+  const rate = (pn(P.tax) + pn(P.commission) + pn(P.margin)) * k / 100, ok = fin || (rate < 1 && direct > 0), price = fin ? r2(pn(P.final)) : (ok ? r2(cost / (1 - rate)) : 0);
+  const tax = r2(price * pn(P.tax) * k / 100), comm = r2(price * pn(P.commission) * k / 100), margin = r2(price - cost - tax - comm);
   const area = pn(d.obra && d.obra.area_built), per_m2 = area > 0 && price ? r2(price / area) : 0, markup = cost > 0 ? (price / cost - 1) * 100 : 0;
   // valor de cada etapa para o cliente: preço proporcional ao custo direto da etapa; a última absorve os centavos
   const act = (d.stages || []).map((s, i) => ({ s, i, dir: obStageDirect(s) })).filter(x => x.dir > 0), sp = {};
@@ -1125,7 +1126,7 @@ async function obOpen(id) {
   if (id === 'new') o = obBlank(cfg);
   else {
     const { data, error } = await sb.from('budgets').select('*').eq('id', id).single(); if (error || !data) { view.innerHTML = head('Gerador de Orçamentos', null) + '<p class="empty">Orçamento não encontrado.</p>'; return; }
-    const d = obMerge(obBlank(cfg).d, data.data || {}); d.stages = (data.data && data.data.stages) || d.stages; obFixSt(d, true);
+    const d = obMerge(obBlank(cfg).d, data.data || {}); d.stages = (data.data && data.data.stages) || d.stages; obFixSt(d, true); { d.pricing = d.pricing || {}; const c0 = obCalc(d); if (!pn(d.pricing.final) && c0.price > 0) d.pricing.final = c0.price.toFixed(2).replace('.', ','); }
     o = { row: { id: data.id, root_id: data.root_id, version: data.version, number: data.number, status: data.status, modality: data.modality, sent_at: data.sent_at, approved_at: data.approved_at, isNew: false }, d, step: 0, dirty: false };
   }
   await loadOwners().catch(() => {});
@@ -1174,9 +1175,9 @@ function obStepHtml() {
     <label class="s2">Observações técnicas<textarea data-ob="obra.notes" rows="3">${esc(d.obra.notes)}</textarea></label>
     <label class="s2">Texto do sistema construtivo (aparece na proposta)<textarea data-ob="obra.system_text" rows="5">${esc(d.obra.system_text)}</textarea></label></div></div>`;
   if (o.step === 2) return obServices();
-  if (o.step === 3) { const P = d.pricing; return `<div class="card obsec obint"><span class="obtag">USO INTERNO — nunca aparece para o cliente</span><h3>Formação do preço de venda</h3>
-    <p class="mute">Custos indiretos, contingência e despesas administrativas são aplicados em sequência sobre o custo direto. Tributos, comissão e margem incidem sobre o <b>preço de venda</b>: preço = custo total ÷ (1 − tributos − comissão − margem).</p>
-    <div class="obgrid obg3">${[['indirect', 'Custos indiretos (%)'], ['contingency', 'Contingência (%)'], ['admin', 'Despesas comerciais e administrativas (%)'], ['tax', 'Tributos sobre o preço (%)'], ['commission', 'Comissão comercial (%)'], ['margin', 'Margem de resultado sobre o preço (%)']].map(([k, l]) => `<label>${l}<input data-ob="pricing.${k}" inputmode="decimal" value="${esc(P[k])}"></label>`).join('')}</div></div><div id="obbreak"></div>`; }
+  if (o.step === 3) { const P = d.pricing; return `<div class="card obsec obint"><span class="obtag">USO INTERNO — nunca aparece para o cliente</span><h3>Preço</h3>
+    <div class="obgrid"><label>Custo final<input data-ob="pricing.final" data-brl inputmode="numeric" value="${pn(P.final) > 0 ? esc(obBrl(pn(P.final))) : ''}" placeholder="R$ 0,00"></label></div>
+    <p class="mute">Digite o valor final da obra. Ele é o <b>Investimento total</b> da proposta e é distribuído entre as etapas proporcionalmente aos custos de cada uma.</p></div><div id="obbreak"></div>`; }
   if (o.step === 4) return `<div class="card obsec"><h3>Prazo de execução</h3><div class="obgrid"><label>Prazo total (dias) *<input data-ob="duration_days" inputmode="numeric" value="${esc(d.duration_days)}" placeholder="Ex.: 210"></label></div>
     <p class="mute">O prazo fica num único campo e é repetido em toda a proposta. Não inclui o desenvolvimento do projeto nem aprovações, salvo se informado nas exclusões.</p>
     <h3>Cronograma físico-financeiro</h3><p class="mute">Informe o início (dia da obra) e a duração de cada etapa. Se o início ficar em branco, a etapa começa quando a anterior termina.</p>
@@ -1185,13 +1186,12 @@ function obStepHtml() {
     <p class="mute">Cronograma de pagamento (a soma deve fechar 100%). O prazo de pagamento é diferente do prazo de execução, mas deve acompanhá-lo.</p>
     <div id="obpay">${obPayRows()}</div><button type="button" class="ghost2" data-obpayadd>+ Adicionar parcela / medição</button>
     <div class="obgrid"><label class="s2">Reajuste e observações de pagamento<textarea data-ob="payment.adjust" rows="3">${esc(d.payment.adjust)}</textarea></label></div></div>`;
-  if (o.step === 5) return `<div class="card obsec"><h3>Textos da proposta</h3><div class="obgrid">
+  if (o.step === 5) { obSyncClient(d); return `<div class="card obsec"><h3>Textos da proposta</h3><div class="obgrid">
     <label class="s2">Mensagem de apresentação<textarea data-ob="intro" rows="4">${esc(d.intro)}</textarea></label>
     <label class="s2">Fornecido e executado pela Astell (um item por linha)<textarea data-ob="scope.ours" rows="6">${esc(d.scope.ours)}</textarea></label>
-    <label class="s2">Fornecido pelo cliente (um item por linha)<textarea data-ob="scope.client" rows="7">${esc(d.scope.client)}</textarea></label>
+    <label class="s2">Fornecido pelo cliente (um item por linha — o que for marcado como fornecido pelo cliente nos serviços entra aqui automaticamente)<textarea data-ob="scope.client" rows="7">${esc(d.scope.client)}</textarea></label>
     <label class="s2">Não contemplado na proposta (um item por linha)<textarea data-ob="scope.excl" rows="5">${esc(d.scope.excl)}</textarea></label>
-    <label class="s2">Garantias e responsabilidades<textarea data-ob="warranty" rows="4">${esc(d.warranty)}</textarea></label></div></div>
-    <div class="card obsec"><h3>Imagem da capa (opcional)</h3>${d.cover_url ? `<img class="obcover" src="${esc(cld(d.cover_url, 700))}" alt="Capa"><div class="acts"><button type="button" class="link danger" data-obcoverdel>Remover imagem</button></div>` : '<p class="mute">Foto ou renderização da obra, exibida na capa da proposta.</p>'}<label>Enviar imagem<input type="file" accept="image/*" data-obcover></label></div>`;
+    <label class="s2">Garantias e responsabilidades<textarea data-ob="warranty" rows="4">${esc(d.warranty)}</textarea></label></div></div>`; }
   return obReview();
 }
 const obCb = (list, path, val, ph) => `<div class="obcb"><input data-ob="${path}" data-obcbl="${list}" value="${esc(val ?? '')}" placeholder="${esc(ph || '')}" autocomplete="off"><ul class="obcbl" hidden></ul></div>`;
@@ -1212,6 +1212,22 @@ async function obLearn() {   // tipos digitados que ainda não existem entram na
 const obStageOk = s => { const its = (s.items || []).filter(it => !obFc(s, it)), fc = Object.values(s.fc || {}).some(Boolean); return (fc || its.some(it => String(it.desc || '').trim())) && its.every(it => String(it.desc || '').trim() || obIsBlank(it)); };
 const obAb = it => { const m = norm(it.mat), ext = it.sub !== 'Interna'; return { ext, linha: ext && (m === 'aluminio' || m === 'pvc'), cor: ext && m !== 'fornecido pelo cliente', corInt: !ext && !!m ? (m === 'linha pet' ? 'COR BRANCA' : 'COR INDICADA PELO CLIENTE') : '' }; };
 const obPrim = (s, it) => { const n = norm(s.name); return n === 'impermeabilizacao' ? { label: 'Tipo', list: 'imper' } : n === 'revestimentos' ? { label: 'Material', list: 'revest' } : n === 'pintura' ? (it && it.sub === 'Interna' ? { label: 'Massa Corrida', list: 'massa' } : { label: 'Textura', list: 'textura' }) : null; };
+const obClientList = d => {   // tudo que foi marcado como "fornecido pelo cliente" durante o preenchimento
+  const out = [], add = t => { if (t && !out.some(x => norm(x) === norm(t))) out.push(t); };
+  (d.stages || []).forEach(s => {
+    const n = norm(s.name), grp = k => n === 'aberturas' ? `Aberturas ${k === 'Externa' ? 'externas' : 'internas'}` : n === 'pintura' ? `Pintura ${k === 'Externa' ? 'externa' : 'interna'}` : s.name;
+    Object.keys(s.fc || {}).filter(k => s.fc[k]).forEach(k => add(k === 'all' ? s.name : grp(k)));
+    (s.items || []).filter(it => !obFc(s, it)).forEach(it => {
+      if (n === 'aberturas' && /^fornecid/.test(norm(it.mat))) add(`${grp(it.sub)} (material fornecido pelo cliente)`);
+      else if (norm(it.spec) === 'fornecida pelo cliente' && String(it.desc || '').trim()) add(`${obItemName(it, s)} (fornecido pelo cliente)`);
+    });
+  });
+  return out;
+};
+const obSyncClient = d => {   // mantém no texto as linhas automáticas atualizadas e preserva o que o usuário digitou
+  d.scope = d.scope || {}; const prev = d.scope.client_auto || [], cur = obClientList(d), man = obLines(d.scope.client).filter(l => !prev.some(x => norm(x) === norm(l)) && !cur.some(x => norm(x) === norm(l))), txt = [...cur, ...man].join('\n');
+  if (txt !== (d.scope.client || '') || JSON.stringify(prev) !== JSON.stringify(cur)) { d.scope.client = txt; d.scope.client_auto = cur; if (S.ob && S.ob.d === d) S.ob.dirty = true; }
+};
 const obBlankItem = (s, sub) => ({ desc: '', unit: '', qty: '1', cost: '', spec: '', comp: [], ...(sub ? { sub } : {}) });
 const OB_COB = { metalica: ['Material da telha', ['Aço', 'Alumínio', 'Galvalume']], 'termoacustica/sanduiche': ['Núcleo', ['EPS', 'PUR', 'PIR']] };
 const obItemName = (it, st) => { const pr = st && obPrim(st, it); let n = pr && it.mat ? `${pr.label}: ${it.mat}` : String(it.desc || '').trim(); if (!n) return n; if (it.sub) n += ` (${it.sub})`; if (pr && norm(st.name) === 'pintura') { const dm = v => String(v ?? '') !== '' ? `${v} demão${+v === 1 ? '' : 's'}` : '', x = it.sub === 'Interna' ? [dm(it.dem) ? `massa: ${dm(it.dem)}` : '', it.tpp ? `Tipo de pintura: ${it.tpp}` : '', dm(it.dem2) ? `pintura: ${dm(it.dem2)}` : ''] : [it.lt ? `Linha de tinta: ${it.lt}` : '', dm(it.dem) ? `fundo preparador + ${dm(it.dem)}` : '']; const y = x.filter(Boolean); if (y.length) n += ' — ' + y.join(', '); } const k = norm(it.desc), o = OB_COB[k] ? [it.o1, k === 'termoacustica/sanduiche' ? it.o2 : ''].filter(Boolean).join(', ') : ''; if (o) n += ' — ' + o; if (st && norm(st.name) === 'aberturas' && (it.sub === 'Externa' || it.sub === 'Interna')) { const ab = obAb(it), x = [ab.linha ? it.lin : '', ab.linha && it.vid ? 'vidro ' + it.vid : '', ab.cor && it.cor ? 'cor ' + it.cor.toLowerCase() : '', ab.corInt ? ab.corInt.toLowerCase() : ''].filter(Boolean); if (x.length) n += ' — ' + x.join(', '); }
@@ -1263,10 +1279,8 @@ function obRefreshSums() {
   });
 }
 function obBreak() {
-  const el = $('#obbreak'); if (!el) return; const d = S.ob.d, c = obCalc(d), P = d.pricing, rows = [['Custos diretos', c.direct], [`Custos indiretos (${obPct(pn(P.indirect))})`, c.indirect], [`Contingência (${obPct(pn(P.contingency))})`, c.cont], [`Despesas comerciais e administrativas (${obPct(pn(P.admin))})`, c.adm]];
-  el.innerHTML = `<div class="card obsec obint"><table class="obtbl"><tbody>${rows.map(([l, v]) => `<tr><td>${l}</td><td class="r">${obBrl(v)}</td></tr>`).join('')}<tr class="tot"><td>Custo total considerado</td><td class="r">${obBrl(c.cost)}</td></tr>
-  <tr><td>Tributos (${obPct(pn(P.tax))} do preço)</td><td class="r">${obBrl(c.tax)}</td></tr><tr><td>Comissão (${obPct(pn(P.commission))} do preço)</td><td class="r">${obBrl(c.comm)}</td></tr><tr><td>Margem de resultado (${obPct(c.price ? c.margin / c.price * 100 : 0)} do preço)</td><td class="r">${obBrl(c.margin)}</td></tr></tbody></table>
-  ${c.ok ? `<div class="obprice"><small>PREÇO DE VENDA</small><b>${obBrl(c.price)}</b><span>${c.per_m2 ? obBrl(c.per_m2) + ' por m² · ' : ''}acréscimo equivalente sobre o custo (markup): ${obPct(c.markup)}</span></div>` : `<p class="notice">${c.direct > 0 ? 'A soma de tributos, comissão e margem precisa ser menor que 100%.' : 'Informe serviços e custos na etapa 3 para calcular o preço.'}</p>`}</div>
+  const el = $('#obbreak'); if (!el) return; const d = S.ob.d, c = obCalc(d);
+  el.innerHTML = `<div class="card obsec obint"><table class="obtbl"><tbody><tr><td>Soma dos custos diretos (etapa 3)</td><td class="r">${obBrl(c.direct)}</td></tr><tr><td>Custo final informado</td><td class="r"><b>${obBrl(c.price)}</b></td></tr>${c.price > 0 && c.direct > 0 ? `<tr><td>Diferença sobre os custos diretos</td><td class="r">${obBrl(c.price - c.direct)} (${obPct((c.price / c.direct - 1) * 100)})</td></tr>` : ''}${c.per_m2 ? `<tr><td>Valor por m²</td><td class="r">${obBrl(c.per_m2)}</td></tr>` : ''}</tbody></table>${c.ok ? '' : `<p class="notice">Informe o custo final.</p>`}</div>
   <div class="card obsec"><h3>Valor por etapa na proposta</h3><p class="mute">É o que o cliente enxerga: o preço de venda distribuído proporcionalmente ao custo de cada etapa.</p><table class="obtbl"><tbody>${d.stages.map((s, i) => c.stagePrice[i] != null ? `<tr><td>${esc(s.name)}</td><td class="r">${obBrl(c.stagePrice[i])}</td><td class="r mute">${obPct(c.price ? c.stagePrice[i] / c.price * 100 : 0)}</td></tr>` : '').join('') || '<tr><td class="mute">Sem etapas com valor.</td></tr>'}</tbody></table></div>`;
 }
 function obPlan(d) {   // início/duração de cada etapa (dias) e prazo total para a barra do cronograma
@@ -1283,7 +1297,7 @@ function obGantt() {
 function obIssues() {
   const d = S.ob.d, c = obCalc(d), pay = d.payment.schedule.reduce((a, x) => a + pn(x.pct), 0), L = [];
   L.push([!!d.client.name.trim(), 'Cliente informado']); L.push([!!d.obra.title.trim(), 'Título da obra informado']); L.push([!!d.valid_until, 'Validade da proposta definida']);
-  L.push([c.direct > 0, 'Ao menos um serviço com custo']); L.push([c.ok, 'Preço de venda calculado']); L.push([pn(d.duration_days) > 0, 'Prazo de execução informado']); L.push([Math.abs(pay - 100) < 0.01, `Pagamento fecha 100% (hoje: ${obPct(pay)})`]);
+  L.push([c.direct > 0, 'Ao menos um serviço com custo']); L.push([c.ok && c.price > 0, 'Custo final informado']); L.push([pn(d.duration_days) > 0, 'Prazo de execução informado']); L.push([Math.abs(pay - 100) < 0.01, `Pagamento fecha 100% (hoje: ${obPct(pay)})`]);
   return L;
 }
 function obReview() {
@@ -1411,6 +1425,7 @@ body.alt .pg.lt .tag{background:#27e07f;color:#04231a}`;
 const a5Cover = (titulo, img = 'capa-orcamento.jpg') => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/' + img, location.href).href}" alt="Capa" onerror="this.remove()"></section>`;
 const alt = h => { let k = 0; return h.replace(/<section class="pg(?=[ "])/g, m => ++k % 2 === 0 ? m + ' lt' : m); };   // páginas pares = tema claro
 function obPdfHtml(row, d, model, cfg, logo) {
+  obSyncClient(d);
   const C = cfg.company, c = obCalc(d), full = model === 'premium', plan = obPlan(d), num = row.number ? obNumV(row) : 'Rascunho', obra = d.obra, local = obra.local || '';
   const stg = d.stages.map((s, i) => ({ s, i })).filter(x => obStageDirect(x.s) > 0), days = Math.round(pn(d.duration_days)) || plan.total;
   const mark = logo ? `<img class="mk" src="${esc(cld(logo, 500))}" alt="Astell">` : `<span class="wm">ASTELL®<small>ENGENHARIA</small></span>`, small = logo ? `<img src="${esc(cld(logo, 300))}" alt="">` : '<b>ASTELL</b>';
@@ -1595,7 +1610,7 @@ document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
   if (t.dataset.cfg !== undefined && S.obCfg) { setPath(S.obCfg, t.dataset.cfg, t.value); return; }
   if (t.dataset.ob === undefined || !S.ob) return; if (obLocked() && t.dataset.obrow === undefined) return;
-  if (/\.dem2?$/.test(t.dataset.ob)) t.value = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); setPath(S.ob.d, t.dataset.ob, t.value); { const mm = /^(stages\.\d+\.items\.\d+)\.mat$/.exec(t.dataset.ob); if (mm) setPath(S.ob.d, mm[1] + '.desc', t.value); } obDirty(); obRefreshSums(); if (S.ob.step === 3) obBreak(); if (S.ob.step === 4) obGantt();
+  let val = t.value; if (/\.dem2?$/.test(t.dataset.ob)) val = t.value = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (t.dataset.brl !== undefined) { const dg = t.value.replace(/\D/g, '').replace(/^0+/, ''), n = dg ? parseInt(dg, 10) / 100 : 0; t.value = dg ? obBrl(n) : ''; val = dg ? n.toFixed(2).replace('.', ',') : ''; } setPath(S.ob.d, t.dataset.ob, val); { const mm = /^(stages\.\d+\.items\.\d+)\.mat$/.exec(t.dataset.ob); if (mm) setPath(S.ob.d, mm[1] + '.desc', val); } obDirty(); obRefreshSums(); if (S.ob.step === 3) obBreak(); if (S.ob.step === 4) obGantt();
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (!t.dataset || !S.ob) return;

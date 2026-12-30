@@ -490,3 +490,8 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obfc{margin:10px 14px 4px;padding:10px 12px;border:1px dashed var(--line,rgba(255,255,255,.25));border-radius:10px;font-weight:700}
 .obprep{grid-column:1/-1;margin-top:6px;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:10px}
 .obprep>b{display:block;letter-spacing:.06em;font-size:.8rem;color:#2fbf8a}
+
+/* orçamento: parcelas de pagamento em uma linha */
+.obit.obpayrow{grid-template-columns:minmax(0,1fr) 84px 40px;gap:0 8px}
+.obit.obpayrow .s2{grid-column:auto}
+@media(max-width:700px){.obit.obpayrow{grid-template-columns:minmax(0,1fr) 84px 40px;gap:0 6px}.obit.obpayrow .s2{grid-column:auto}}

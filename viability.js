@@ -447,7 +447,7 @@ async function viaGenBudget() {
     const br = n => String(r2(n)).replace('.', ','), its = [['Materiais', mat, 'Material'], ['Mão de obra', lab, 'Mão de obra'], ['Terceirizados e serviços', thr, 'Outros']].filter(x => x[1] > 0).map(([n, x, t]) => ({ desc: n + ' (estudo de viabilidade)', unit: 'vb', qty: '1', cost: '', spec: '', comp: [{ t, d: 'Custo do estudo de viabilidade', q: '1', p: br(x) }] }));
     d.stages = d.stages.filter(s => s.items.length); d.stages.push({ name: 'Custos do estudo de viabilidade', items: its, ini: '', dur: '', _open: true });
     const P = d.pricing, r4 = x => Math.round(x * 10000) / 10000; P.indirect = '0'; P.commission = '0'; P.contingency = String(r4(cont / direct * 100)); P.admin = String(r4(adm / (direct + cont) * 100));
-    if (rev > 0) { const cost = direct + cont + adm; P.tax = String(r4(tax / rev * 100)); P.margin = String(r4((rev - cost - tax) / rev * 100)); }
+    if (rev > 0) P.final = br(rev); if (rev > 0) { const cost = direct + cont + adm; P.tax = String(r4(tax / rev * 100)); P.margin = String(r4((rev - cost - tax) / rev * 100)); }
     d.issued_on = todayIso(); d.responsible = (S.profile && S.profile.name) || d.responsible; d.intro = d.intro;
     const calc = obCalc(d), clean = JSON.parse(JSON.stringify(d, (k, x) => k.startsWith('_') ? undefined : x));
     const r = await sb.from('budgets').insert({ id: nid, root_id: nid, version: 1, number: '', status: 'Em elaboração', modality: OB_MOD[0], client_name: d.client.name || null, title: d.obra.title || null, valid_until: d.valid_until || null, residence_id: null, total: calc.price, data: clean }).select('number').single();
