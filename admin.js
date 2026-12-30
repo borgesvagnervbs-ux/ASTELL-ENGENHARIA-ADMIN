@@ -1278,11 +1278,7 @@ function obRefreshSums() {
     else if ((m = /^it(\d+)\.(\d+)$/.exec(k))) { const it = d.stages[m[1]].items[m[2]]; if (it) set(f(obItemTotal(it))); } else if ((m = /^uc(\d+)\.(\d+)$/.exec(k))) { const it = d.stages[m[1]].items[m[2]]; if (it) set(f(obUnitCost(it))); }
   });
 }
-function obBreak() {
-  const el = $('#obbreak'); if (!el) return; const d = S.ob.d, c = obCalc(d);
-  el.innerHTML = `<div class="card obsec obint"><table class="obtbl"><tbody><tr><td>Soma dos custos diretos (etapa 3)</td><td class="r">${obBrl(c.direct)}</td></tr><tr><td>Custo final informado</td><td class="r"><b>${obBrl(c.price)}</b></td></tr>${c.price > 0 && c.direct > 0 ? `<tr><td>Diferença sobre os custos diretos</td><td class="r">${obBrl(c.price - c.direct)} (${obPct((c.price / c.direct - 1) * 100)})</td></tr>` : ''}${c.per_m2 ? `<tr><td>Valor por m²</td><td class="r">${obBrl(c.per_m2)}</td></tr>` : ''}</tbody></table>${c.ok ? '' : `<p class="notice">Informe o custo final.</p>`}</div>
-  <div class="card obsec"><h3>Valor por etapa na proposta</h3><p class="mute">É o que o cliente enxerga: o preço de venda distribuído proporcionalmente ao custo de cada etapa.</p><table class="obtbl"><tbody>${d.stages.map((s, i) => c.stagePrice[i] != null ? `<tr><td>${esc(s.name)}</td><td class="r">${obBrl(c.stagePrice[i])}</td><td class="r mute">${obPct(c.price ? c.stagePrice[i] / c.price * 100 : 0)}</td></tr>` : '').join('') || '<tr><td class="mute">Sem etapas com valor.</td></tr>'}</tbody></table></div>`;
-}
+function obBreak() { const el = $('#obbreak'); if (el) el.innerHTML = ''; }   // aba Preço só tem o campo Custo final
 function obPlan(d) {   // início/duração de cada etapa (dias) e prazo total para a barra do cronograma
   let cur = 0; const rows = [];
   d.stages.forEach((s, i) => { if (obStageDirect(s) <= 0) return; const dur = Math.max(0, Math.round(pn(s.dur))), ini = s.ini !== '' && s.ini != null ? Math.max(0, Math.round(pn(s.ini))) : cur; rows.push({ i, name: s.name, ini, dur }); cur = ini + dur; });
