@@ -957,7 +957,7 @@ const OB_TIPO = ['Residencial', 'Comercial', 'Industrial', 'Reforma', 'Serviço 
 const OB_PROJ = ['Projeto preliminar', 'Projeto arquitetônico aprovado', 'Projetos executivos disponíveis', 'Projeto ainda em desenvolvimento'];
 const OB_PADRAO = ['Simples', 'Médio', 'Alto', 'Premium'];
 const OB_UN = ['m²', 'm³', 'm', 'un', 'vb', 'kg', 'h', 'dia', 'mês', 'conjunto'];
-const OB_STAGES = ['Preliminares', 'Fundação e Infraestrutura', 'Estrutura', 'Fechamentos', 'Cobertura', 'Forros', 'Instalações', 'Aberturas', 'Impermeabilização', 'Revestimentos', 'Pintura', 'Acabamentos', 'Entrega', 'Gestão e engenharia'];
+const OB_STAGES = ['Preliminares', 'Fundação e Infraestrutura', 'Estrutura', 'Fechamentos', 'Cobertura', 'Forros', 'Instalações', 'Aberturas', 'Impermeabilização', 'Revestimentos', 'Pintura', 'Entrega'];
 const OB_STEPS = ['Identificação', 'Projeto', 'Serviços e custos', 'Preço', 'Prazo e pagamento', 'Escopo e textos', 'Revisão e PDF'];
 const OB_COMP_T = ['Material', 'Mão de obra', 'Equipamento', 'Outros'];
 const OB_CFG0 = {
@@ -972,6 +972,10 @@ const OB_CFG0 = {
     forro: ['Drywall', 'PVC', 'Amadeirado'],
     estrutura: ['Steel Frame', 'Concreto Armado', 'Wood Frame', 'Estrutura Pré-Moldada', 'Aço Laminado'],
     spec: ['Material e Mão de Obra', 'Material', 'Mão de Obra', 'Fornecida pelo Cliente'],
+    entrega: ['Limpeza da Casa', 'Limpeza do Terreno', 'Caçambas de Tele-Entulho', 'Vistoria Final com Engenheiro Responsável'],
+    linhaTinta: ['Sol e Chuva', 'Acrílica de Fachada', 'Master', 'Decora'],
+    massa: ['Massa Corrida', 'Acrílica', 'Niveladora'],
+    tpPint: ['Coral Decora', 'Coral Super Lavável', 'Coral Master', 'Coral Rende Muito', 'Coralar'],
     imper: ['Sacada', 'Infraestrutura', 'Banheiros', 'Manta Líquida Acrílica', 'Manta Líquida Emborrachada'],
     revest: ['Azulejos', 'Porcelanato'],
     textura: ['Lisa', 'Projetada', 'Grafiato', 'Rolada', 'Ranhura', 'Efeito Cimento Queimado'],
@@ -1001,8 +1005,10 @@ const OB_CFG0 = {
 };
 const obNumV = r => (r.number || '') + (r.version > 1 ? ' · v' + r.version : '');
 const obFixSt = (d, edit) => {
+  d.stages = (d.stages || []).filter(st => !['Acabamentos', 'Gestão e engenharia'].includes(st.name) || (st.items || []).some(it => !obIsBlank(it)));   // etapas descontinuadas: só ficam se tiverem algo preenchido
   (d.stages || []).forEach(st => { if (st.name === 'Fundação') st.name = 'Fundação e Infraestrutura'; if (st.name === 'Esquadrias') st.name = 'Aberturas'; (st.items || []).forEach(it => {
     if (obSubs(st) && !obSubs(st).includes(it.sub)) it.sub = obSubs(st)[0];
+    if (it.tp && !it.mat) { it.mat = it.tp; delete it.tp; }
     if (!(it.comp && it.comp.length) && pn(it.cost) > 0) { it.comp = [{ t: 'Outros', d: 'Custo unitário informado', q: '1', p: String(it.cost) }]; it.cost = ''; }
     if (edit) {   // a tela não tem mais Qtd., Unid. nem Qtd. por unid.: embute esses multiplicadores no preço do insumo (o total não muda)
       const qty = pn(it.qty); (it.comp || []).forEach(l => { const m = pn(l.q) * (qty > 0 ? qty : 1); if (m !== 1) l.p = String(r2(m * pn(l.p))).replace('.', ','); l.q = '1'; }); if (qty > 0) it.qty = '1'; } }); });
@@ -1025,7 +1031,7 @@ const obCompLine = l => r2(pn(l.q) * pn(l.p));
 const obUnitCost = it => (it.comp && it.comp.length) ? r2(it.comp.reduce((a, l) => a + obCompLine(l), 0)) : pn(it.cost);
 const obItemTotal = it => r2(pn(it.qty) * obUnitCost(it));
 const obFc = (s, it) => !!(s.fc && (s.fc.all || (it.sub && s.fc[it.sub])));
-const obFcSub = (s, sub) => { const n = norm(s.name); return n === 'aberturas' || (n === 'pintura' && sub === 'Externa'); };
+const obFcSub = (s, sub) => { const n = norm(s.name); return n === 'aberturas' || n === 'pintura'; };
 const obFcTxt = (s, k) => { const n = norm(s.name); return n === 'aberturas' ? `Aberturas ${k === 'Externa' ? 'externas' : 'internas'} — fornecidas pelo cliente` : n === 'pintura' ? `Pintura ${k === 'Externa' ? 'externa' : 'interna'} — fornecida pelo cliente` : `${s.name} — fornecido pelo cliente`; };
 const obStageDirect = st => r2((st.items || []).filter(it => !obFc(st, it)).reduce((a, it) => a + obItemTotal(it), 0));
 const obStItems = s => (s.items || []).filter(it => !obFc(s, it)).concat(Object.keys(s.fc || {}).filter(k => s.fc[k] && (k === 'all' || (obSubs(s) || []).includes(k))).map(k => ({ desc: obFcTxt(s, k), qty: '1', comp: [] })));
@@ -1191,7 +1197,7 @@ function obStepHtml() {
 const obCb = (list, path, val, ph) => `<div class="obcb"><input data-ob="${path}" data-obcbl="${list}" value="${esc(val ?? '')}" placeholder="${esc(ph || '')}" autocomplete="off"><ul class="obcbl" hidden></ul></div>`;
 const obIsPre = s => norm(s.name) === 'preliminares';
 const obSubs = s => ({ fechamentos: ['Externo', 'Interno'], aberturas: ['Externa', 'Interna'], pintura: ['Externa', 'Interna'] })[norm(s.name)] || null;
-const obStList = (s, it) => norm(s.name) === 'fechamentos' ? (it && it.sub === 'Interno' ? 'fechInt' : 'fechExt') : ({ preliminares: 'prelim', 'fundacao e infraestrutura': 'foundation', fundacao: 'foundation', estrutura: 'estrutura', cobertura: 'cobertura', forros: 'forro', 'instalacoes': 'instal' })[norm(s.name)];
+const obStList = (s, it) => norm(s.name) === 'fechamentos' ? (it && it.sub === 'Interno' ? 'fechInt' : 'fechExt') : ({ preliminares: 'prelim', 'fundacao e infraestrutura': 'foundation', fundacao: 'foundation', estrutura: 'estrutura', cobertura: 'cobertura', forros: 'forro', 'instalacoes': 'instal', entrega: 'entrega' })[norm(s.name)];
 function obCbShow(inp, all) {
   const ul = inp.nextElementSibling, list = ((S.obCfg && S.obCfg.lists) || {})[inp.dataset.obcbl] || [], q = all ? '' : norm(inp.value.trim()), f = list.filter(x => norm(x).includes(q));
   if (!f.length && inp.dataset.obcbl === 'spec') { ul.hidden = true; return; }
@@ -1200,16 +1206,15 @@ function obCbShow(inp, all) {
 async function obLearn() {   // tipos digitados que ainda não existem entram na lista ao salvar
   const o = S.ob, cfg = S.obCfg; if (!o || !cfg) return; cfg.lists = cfg.lists || {}; let ch = false;
   const add = (k, v) => { v = String(v || '').trim(); if (!v) return; const l = (cfg.lists[k] = cfg.lists[k] || []); if (!l.some(x => norm(x) === norm(v))) { l.push(v); ch = true; } };
-  add('foundation', o.d.obra.foundation); o.d.stages.forEach(s => s.items.forEach(it => { const k = obStList(s, it); if (k) add(k, it.desc); const tk = obTpKey(s, it); if (tk) add(tk, it.tp); if (norm(s.name) === 'aberturas') { const ab = obAb(it); add(it.sub === 'Interna' ? 'abMatInt' : 'abMatExt', it.mat); if (ab.linha) { add('abLinha', it.lin); } } }));
+  add('foundation', o.d.obra.foundation); o.d.stages.forEach(s => s.items.forEach(it => { const k = obStList(s, it); if (k) add(k, it.desc); const pr = obPrim(s, it); if (pr) add(pr.list, it.mat); if (norm(s.name) === 'pintura') { if (it.sub === 'Externa') add('linhaTinta', it.lt); else add('tpPint', it.tpp); } if (norm(s.name) === 'aberturas') { const ab = obAb(it); add(it.sub === 'Interna' ? 'abMatInt' : 'abMatExt', it.mat); if (ab.linha) { add('abLinha', it.lin); } } }));
   if (ch) await sb.from('budget_settings').upsert({ key: 'cfg', value: cfg, updated_at: new Date().toISOString() });
 }
 const obStageOk = s => { const its = (s.items || []).filter(it => !obFc(s, it)), fc = Object.values(s.fc || {}).some(Boolean); return (fc || its.some(it => String(it.desc || '').trim())) && its.every(it => String(it.desc || '').trim() || obIsBlank(it)); };
 const obAb = it => { const m = norm(it.mat), ext = it.sub !== 'Interna'; return { ext, linha: ext && (m === 'aluminio' || m === 'pvc'), cor: ext && m !== 'fornecido pelo cliente', corInt: !ext && !!m ? (m === 'linha pet' ? 'COR BRANCA' : 'COR INDICADA PELO CLIENTE') : '' }; };
-const obTpKey = (s, it) => ({ impermeabilizacao: 'imper', revestimentos: 'revest' })[norm(s.name)] || (norm(s.name) === 'pintura' && it.sub === 'Externa' ? 'textura' : '');
-const OB_TPL = { imper: 'Tipo', revest: 'Material', textura: 'Textura' };
+const obPrim = (s, it) => { const n = norm(s.name); return n === 'impermeabilizacao' ? { label: 'Tipo', list: 'imper' } : n === 'revestimentos' ? { label: 'Material', list: 'revest' } : n === 'pintura' ? (it && it.sub === 'Interna' ? { label: 'Massa Corrida', list: 'massa' } : { label: 'Textura', list: 'textura' }) : null; };
 const obBlankItem = (s, sub) => ({ desc: '', unit: '', qty: '1', cost: '', spec: '', comp: [], ...(sub ? { sub } : {}) });
 const OB_COB = { metalica: ['Material da telha', ['Aço', 'Alumínio', 'Galvalume']], 'termoacustica/sanduiche': ['Núcleo', ['EPS', 'PUR', 'PIR']] };
-const obItemName = (it, st) => { let n = String(it.desc || '').trim(); if (!n) return n; if (it.sub) n += ` (${it.sub})`; { const k = st ? obTpKey(st, it) : '', x = [k && it.tp ? `${OB_TPL[k]}: ${it.tp}` : '', k === 'textura' && String(it.dem ?? '') !== '' ? `fundo preparador + ${it.dem} demão${+it.dem === 1 ? '' : 's'}` : ''].filter(Boolean); if (x.length) n += ' — ' + x.join(', '); } const k = norm(it.desc), o = OB_COB[k] ? [it.o1, k === 'termoacustica/sanduiche' ? it.o2 : ''].filter(Boolean).join(', ') : ''; if (o) n += ' — ' + o; if (it.sub === 'Externa' || it.sub === 'Interna') { const ab = obAb(it), x = [ab.linha ? it.lin : '', ab.linha && it.vid ? 'vidro ' + it.vid : '', ab.cor && it.cor ? 'cor ' + it.cor.toLowerCase() : '', ab.corInt ? ab.corInt.toLowerCase() : ''].filter(Boolean); if (x.length) n += ' — ' + x.join(', '); }
+const obItemName = (it, st) => { const pr = st && obPrim(st, it); let n = pr && it.mat ? `${pr.label}: ${it.mat}` : String(it.desc || '').trim(); if (!n) return n; if (it.sub) n += ` (${it.sub})`; if (pr && norm(st.name) === 'pintura') { const dm = v => String(v ?? '') !== '' ? `${v} demão${+v === 1 ? '' : 's'}` : '', x = it.sub === 'Interna' ? [dm(it.dem) ? `massa: ${dm(it.dem)}` : '', it.tpp ? `Tipo de pintura: ${it.tpp}` : '', dm(it.dem2) ? `pintura: ${dm(it.dem2)}` : ''] : [it.lt ? `Linha de tinta: ${it.lt}` : '', dm(it.dem) ? `fundo preparador + ${dm(it.dem)}` : '']; const y = x.filter(Boolean); if (y.length) n += ' — ' + y.join(', '); } const k = norm(it.desc), o = OB_COB[k] ? [it.o1, k === 'termoacustica/sanduiche' ? it.o2 : ''].filter(Boolean).join(', ') : ''; if (o) n += ' — ' + o; if (st && norm(st.name) === 'aberturas' && (it.sub === 'Externa' || it.sub === 'Interna')) { const ab = obAb(it), x = [ab.linha ? it.lin : '', ab.linha && it.vid ? 'vidro ' + it.vid : '', ab.cor && it.cor ? 'cor ' + it.cor.toLowerCase() : '', ab.corInt ? ab.corInt.toLowerCase() : ''].filter(Boolean); if (x.length) n += ' — ' + x.join(', '); }
   const iso = [it.iso1 ? 'Isolamento Acústico (Lã Mineral/Vidro)' : '', it.iso2 ? 'Isolamento Acústico (Lã Mineral/Pet)' : ''].filter(Boolean); return iso.length ? n + ' + ' + iso.join(' + ') : n; };
 const obIsBlank = it => !String(it.desc || '').trim() && !pn(it.cost) && !(it.comp && it.comp.length) && !String(it.spec || '').trim();
 const obPayRows = () => S.ob.d.payment.schedule.map((s, i) => `<div class="obit obpayrow"><label class="s2">Descrição<input data-ob="payment.schedule.${i}.d" value="${esc(s.d)}"></label><label>%<input data-ob="payment.schedule.${i}.pct" inputmode="decimal" value="${esc(s.pct)}"></label><button type="button" class="obx" data-obpaydel="${i}" aria-label="Remover">×</button></div>`).join('');
@@ -1221,13 +1226,15 @@ function obServices() {
       return `<details class="card obstage" ${(s._open !== undefined ? s._open : s.items.length > 0) ? 'open' : ''} data-stage="${i}"><summary><span class="obsn">${String(i + 1).padStart(2, '0')}</span><b>${esc(s.name)}</b><span class="obsub obok" data-sum="st${i}">${obStageOk(s) ? '✓' : ''}</span></summary>
       ${norm(s.name) === 'revestimentos' ? `<label class="obchk obfc"><input type="checkbox" data-obsfc="${i}|all"${fcAll ? ' checked' : ''}> FORNECIDO PELO CLIENTE</label>` : ''}
       ${subs ? subs.map(sb2 => { const fc = !!(s.fc && s.fc[sb2]), so = s._sub && s._sub[sb2] !== undefined ? s._sub[sb2] : (fc || s.items.some(it => it.sub === sb2)); if (so && !fc && !s.items.some(it => it.sub === sb2) && !obLocked()) s.items.push(obBlankItem(s, sb2)); return `<details class="obsubd" ${so ? 'open' : ''} data-stage="${i}" data-sub="${sb2}"><summary><b>${sb2}</b></summary>${obFcSub(s, sb2) ? `<label class="obchk obfc"><input type="checkbox" data-obsfc="${i}|${sb2}"${fc ? ' checked' : ''}> FORNECIDO PELO CLIENTE</label>` : ''}${fc ? '' : s.items.map((it, j) => it.sub === sb2 ? obItemHtml(i, j, it) : '').join('')}${fc ? '' : `<div class="obadds"><button type="button" class="obplus" data-obitemadd="${i}" data-sub="${sb2}" aria-label="Adicionar mais um serviço" title="Adicionar mais um serviço">+</button></div>`}</details>`; }).join('') : (fcAll ? '' : s.items.map((it, j) => obItemHtml(i, j, it)).join(''))}
-      ${subs || fcAll ? '' : `<div class="obadds">${opts.length && obStList(s) !== 'foundation' ? `<select data-obcatadd="${i}"><option value="">+ Serviço do banco…</option>${opts.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.unit)})</option>`).join('')}</select>` : ''}<button type="button" class="obplus" data-obitemadd="${i}" aria-label="Adicionar mais um serviço" title="Adicionar mais um serviço">+</button>${i >= OB_STAGES.length ? `<button type="button" class="link danger" data-obstagedel="${i}">Remover etapa</button>` : ''}</div>`}</details>`; }).join('') +
+      ${subs || fcAll ? '' : `<div class="obadds">${opts.length && obStList(s) !== 'foundation' && !obPrim(s, {}) ? `<select data-obcatadd="${i}"><option value="">+ Serviço do banco…</option>${opts.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.unit)})</option>`).join('')}</select>` : ''}<button type="button" class="obplus" data-obitemadd="${i}" aria-label="Adicionar mais um serviço" title="Adicionar mais um serviço">+</button>${i >= OB_STAGES.length ? `<button type="button" class="link danger" data-obstagedel="${i}">Remover etapa</button>` : ''}</div>`}</details>`; }).join('') +
     `<div class="card obsec"><div class="obgrid"><label class="s2">Nova etapa personalizada<input id="obnewstage" placeholder="Nome da etapa"></label></div><button type="button" class="ghost2" data-obstageadd>+ Adicionar etapa</button></div><datalist id="obun">${OB_UN.map(u => `<option value="${u}">`).join('')}</datalist>`;
 }
 function obXHtml(p, it, st) {
-  const k = obTpKey(st, it); if (!k) return '';
-  const pint = norm(st.name) === 'pintura';
-  return `<div class="obab"><label>${OB_TPL[k]}${obCb(k, p + '.tp', it.tp, 'Digite ou escolha')}</label>${pint ? `<div class="obprep"><b>FUNDO PREPARADOR</b><label>Qtd. de demão<input data-ob="${p}.dem" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="${esc(it.dem ?? '')}" placeholder="0"></label></div>` : ''}</div>`;
+  if (norm(st.name) !== 'pintura') return '';
+  const dem = (k, v) => `<label>Qtd. de demão<input data-ob="${p}.${k}" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="${esc(v ?? '')}" placeholder="0"></label>`;
+  return it.sub === 'Interna'
+    ? `<div class="obab">${dem('dem', it.dem)}<span></span><label>Tipo de pintura${obCb('tpPint', p + '.tpp', it.tpp, 'Digite ou escolha')}</label>${dem('dem2', it.dem2)}</div>`
+    : `<div class="obab"><label>Linha de tinta${obCb('linhaTinta', p + '.lt', it.lt, 'Digite ou escolha')}</label><div class="obprep"><b>FUNDO PREPARADOR</b>${dem('dem', it.dem)}</div></div>`;
 }
 function obAbHtml(p, it) {
   const ab = obAb(it), sel = (path, lab, list, cur) => `<label>${lab}<select data-ob="${path}"><option value="">Escolha…</option>${list.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
@@ -1239,8 +1246,8 @@ function obAbHtml(p, it) {
 function obItemHtml(i, j, it) {
   const p = `stages.${i}.items.${j}`, hasC = it.comp && it.comp.length, st = S.ob.d.stages[i], lk = obStList(st, it), k = norm(it.desc), cob = lk === 'cobertura' ? OB_COB[k] : null;
   const sel = (path, lab, list, cur) => `<label>${lab}<select data-ob="${path}"><option value="">Escolha…</option>${list.map(x => `<option${x === cur ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
-  const ab = norm(st.name) === 'aberturas';
-  return `<div class="obitem"><div class="obit obit1">${ab ? `<label class="obsv">Material *${obCb(it.sub === 'Interna' ? 'abMatInt' : 'abMatExt', p + '.mat', it.mat, 'Digite ou escolha o material')}</label>` : `<label class="obsv">Serviço${lk ? obCb(lk, p + '.desc', it.desc, 'Digite ou escolha o serviço') : `<input data-ob="${p}.desc" value="${esc(it.desc)}" placeholder="Descrição do serviço">`}</label>`}
+  const ab = norm(st.name) === 'aberturas', pr = obPrim(st, it);
+  return `<div class="obitem"><div class="obit obit1">${ab ? `<label class="obsv">Material *${obCb(it.sub === 'Interna' ? 'abMatInt' : 'abMatExt', p + '.mat', it.mat, 'Digite ou escolha o material')}</label>` : pr ? `<label class="obsv">${pr.label} *${obCb(pr.list, p + '.mat', it.mat, 'Digite ou escolha')}</label>` : `<label class="obsv">Serviço${lk ? obCb(lk, p + '.desc', it.desc, 'Digite ou escolha o serviço') : `<input data-ob="${p}.desc" value="${esc(it.desc)}" placeholder="Descrição do serviço">`}</label>`}
     <button type="button" class="obx" data-obitemdel="${i}.${j}" aria-label="Remover serviço">×</button></div>
     ${cob ? `<div class="obit obit2">${sel(p + '.o1', cob[0], cob[1], it.o1)}${k === 'termoacustica/sanduiche' ? sel(p + '.o2', 'Espessura', ['20mm', '30mm', '50mm'], it.o2) : ''}</div>` : ''}
     ${norm(st.name) === 'aberturas' ? obAbHtml(p, it) : obXHtml(p, it, st)}
@@ -1588,7 +1595,7 @@ document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
   if (t.dataset.cfg !== undefined && S.obCfg) { setPath(S.obCfg, t.dataset.cfg, t.value); return; }
   if (t.dataset.ob === undefined || !S.ob) return; if (obLocked() && t.dataset.obrow === undefined) return;
-  if (/\.dem$/.test(t.dataset.ob)) t.value = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); setPath(S.ob.d, t.dataset.ob, t.value); { const mm = /^(stages\.\d+\.items\.\d+)\.mat$/.exec(t.dataset.ob); if (mm) setPath(S.ob.d, mm[1] + '.desc', t.value); } obDirty(); obRefreshSums(); if (S.ob.step === 3) obBreak(); if (S.ob.step === 4) obGantt();
+  if (/\.dem2?$/.test(t.dataset.ob)) t.value = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); setPath(S.ob.d, t.dataset.ob, t.value); { const mm = /^(stages\.\d+\.items\.\d+)\.mat$/.exec(t.dataset.ob); if (mm) setPath(S.ob.d, mm[1] + '.desc', t.value); } obDirty(); obRefreshSums(); if (S.ob.step === 3) obBreak(); if (S.ob.step === 4) obGantt();
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (!t.dataset || !S.ob) return;
