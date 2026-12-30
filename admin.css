@@ -488,3 +488,5 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obab label:first-child{grid-column:1/-1}
 @media(max-width:700px){.obab{grid-template-columns:1fr 1fr}}
 .obfc{margin:10px 14px 4px;padding:10px 12px;border:1px dashed var(--line,rgba(255,255,255,.25));border-radius:10px;font-weight:700}
+.obprep{grid-column:1/-1;margin-top:6px;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.14));border-radius:10px}
+.obprep>b{display:block;letter-spacing:.06em;font-size:.8rem;color:#2fbf8a}
