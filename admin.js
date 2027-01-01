@@ -1420,7 +1420,7 @@ body.alt .pg.lt .ph{border-bottom:0;padding-bottom:0;margin-bottom:9mm;justify-c
 body.alt .pg.lt.fr .mk,body.alt .pg.lt.fr .wm{background:#0d2a40;padding:3.4mm 4.4mm;border-radius:3mm;box-sizing:content-box}
 body.alt .pg.lt .pf{left:0;right:0;bottom:0;height:13mm;padding:0 11mm;align-items:center;background:#0d2a40;color:#9db0c0}body.alt .pg.lt .pf .ft{display:none}body.alt .pg.lt .pf .fg{display:block}body.alt .pg.lt .pf .pn{color:#27e07f;font-size:9pt}
 body.alt .pg.lt .tag{background:#27e07f;color:#04231a}`;
-const a5Cover = (titulo, img = 'capa-orcamento.jpg') => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/' + img, location.href).href}" alt="Capa" onerror="this.remove()"></section>`;
+const a5Cover = (titulo, img = 'capa-orcamento.jpg') => `<section class="pg cover"><div class="cvfb"><b>ASTELL®</b><span>ENGENHARIA</span><h1>${titulo}</h1></div><img src="${new URL('img/' + img, location.href).href + '?v=2'}" alt="Capa" onerror="this.remove()"></section>`;
 const alt = h => { let k = 0; return h.replace(/<section class="pg(?=[ "])/g, m => ++k % 2 === 0 ? m + ' lt' : m); };   // páginas pares = tema claro
 function obPdfHtml(row, d, model, cfg, logo) {
   obSyncClient(d);
