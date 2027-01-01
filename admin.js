@@ -1034,6 +1034,7 @@ const obFc = (s, it) => !!(s.fc && (s.fc.all || (it.sub && s.fc[it.sub])));
 const obFcSub = (s, sub) => { const n = norm(s.name); return n === 'aberturas' || n === 'pintura'; };
 const obFcTxt = (s, k) => { const n = norm(s.name); return n === 'aberturas' ? `Aberturas ${k === 'Externa' ? 'externas' : 'internas'} — fornecidas pelo cliente` : n === 'pintura' ? `Pintura ${k === 'Externa' ? 'externa' : 'interna'} — fornecida pelo cliente` : `${s.name} — fornecido pelo cliente`; };
 const obStageDirect = st => r2((st.items || []).filter(it => !obFc(st, it)).reduce((a, it) => a + obItemTotal(it), 0));
+const obStageOn = st => (st.items || []).some(it => !obFc(st, it) && (String(it.desc || '').trim() || obItemTotal(it) > 0));   // etapa com serviço informado (o custo é opcional)
 const obStItems = s => (s.items || []).filter(it => !obFc(s, it)).concat(Object.keys(s.fc || {}).filter(k => s.fc[k] && (k === 'all' || (obSubs(s) || []).includes(k))).map(k => ({ desc: obFcTxt(s, k), qty: '1', comp: [] })));
 function obCalc(d) {
   const P = d.pricing || {}, direct = r2((d.stages || []).reduce((a, s) => a + obStageDirect(s), 0));
@@ -1043,8 +1044,8 @@ function obCalc(d) {
   const tax = r2(price * pn(P.tax) * k / 100), comm = r2(price * pn(P.commission) * k / 100), margin = r2(price - cost - tax - comm);
   const area = pn(d.obra && d.obra.area_built), per_m2 = area > 0 && price ? r2(price / area) : 0, markup = cost > 0 ? (price / cost - 1) * 100 : 0;
   // valor de cada etapa para o cliente: preço proporcional ao custo direto da etapa; a última absorve os centavos
-  const act = (d.stages || []).map((s, i) => ({ s, i, dir: obStageDirect(s) })).filter(x => x.dir > 0), sp = {};
-  let acc = 0; act.forEach((x, k) => { const v = k === act.length - 1 ? r2(price - acc) : r2(price * x.dir / (direct || 1)); sp[x.i] = v; acc = r2(acc + v); });
+  const act = (d.stages || []).map((s, i) => ({ s, i, dir: obStageDirect(s) })).filter(x => obStageOn(x.s)), sp = {};
+  let acc = 0; act.forEach((x, k) => { const v = k === act.length - 1 ? r2(price - acc) : r2(direct > 0 ? price * x.dir / direct : price / act.length); sp[x.i] = v; acc = r2(acc + v); });
   return { direct, indirect, cont, adm, cost, tax, comm, margin, price, per_m2, markup, ok, rate, stagePrice: sp };
 }
 const obEff = r => (r.status !== 'Aprovado pelo cliente' && r.status !== 'Recusado' && r.status !== 'Cancelado' && r.valid_until && r.valid_until < todayIso() && ['Aprovado internamente', 'Enviado ao cliente', 'Em negociação', 'Aguardando aprovação interna'].includes(r.status)) ? 'Expirado' : r.status;
@@ -1181,7 +1182,7 @@ function obStepHtml() {
   if (o.step === 4) return `<div class="card obsec"><h3>Prazo de execução</h3><div class="obgrid"><label>Prazo total (dias) *<input data-ob="duration_days" inputmode="numeric" value="${esc(d.duration_days)}" placeholder="Ex.: 210"></label></div>
     <p class="mute">O prazo fica num único campo e é repetido em toda a proposta. Não inclui o desenvolvimento do projeto nem aprovações, salvo se informado nas exclusões.</p>
     <h3>Cronograma físico-financeiro</h3><p class="mute">Informe o início (dia da obra) e a duração de cada etapa. Se o início ficar em branco, a etapa começa quando a anterior termina.</p>
-    <div id="obstages">${d.stages.map((s, i) => obStageDirect(s) > 0 ? `<div class="obit obsched"><b>${esc(s.name)}</b><label>Início (dia)<input data-ob="stages.${i}.ini" inputmode="numeric" value="${esc(s.ini)}"></label><label>Duração (dias)<input data-ob="stages.${i}.dur" inputmode="numeric" value="${esc(s.dur)}"></label></div>` : '').join('') || '<p class="empty">Informe serviços na etapa 3 para montar o cronograma.</p>'}</div><div id="obgantt"></div></div>
+    <div id="obstages">${d.stages.map((s, i) => obStageOn(s) ? `<div class="obit obsched"><b>${esc(s.name)}</b><label>Início (dia)<input data-ob="stages.${i}.ini" inputmode="numeric" value="${esc(s.ini)}"></label><label>Duração (dias)<input data-ob="stages.${i}.dur" inputmode="numeric" value="${esc(s.dur)}"></label></div>` : '').join('') || '<p class="empty">Informe serviços na etapa 3 para montar o cronograma.</p>'}</div><div id="obgantt"></div></div>
     <div class="card obsec"><h3>Condições de pagamento</h3><div class="obgrid"><label>Entrada (%)<input data-ob="payment.entry_pct" inputmode="decimal" value="${esc(d.payment.entry_pct)}"></label></div>
     <p class="mute">Cronograma de pagamento (a soma deve fechar 100%). O prazo de pagamento é diferente do prazo de execução, mas deve acompanhá-lo.</p>
     <div id="obpay">${obPayRows()}</div><button type="button" class="ghost2" data-obpayadd>+ Adicionar parcela / medição</button>
@@ -1236,7 +1237,7 @@ const obIsBlank = it => !String(it.desc || '').trim() && !pn(it.cost) && !(it.co
 const obPayRows = () => S.ob.d.payment.schedule.map((s, i) => `<div class="obit obpayrow"><label class="s2">Descrição<input data-ob="payment.schedule.${i}.d" value="${esc(s.d)}"></label><label>%<input data-ob="payment.schedule.${i}.pct" inputmode="decimal" value="${esc(s.pct)}"></label><button type="button" class="obx" data-obpaydel="${i}" aria-label="Remover">×</button></div>`).join('');
 function obServices() {
   const d = S.ob.d, cat = S.obCat || [];
-  return `<div class="card obsec obint"><span class="obtag">USO INTERNO — custos não aparecem na proposta</span><h3>Serviços e custos por etapa</h3><p class="mute">Escolha ou digite os serviços de cada etapa. O custo de cada serviço é informado na composição detalhada (materiais, mão de obra e equipamentos).</p></div>` +
+  return `<div class="card obsec obint"><span class="obtag">USO INTERNO — custos não aparecem na proposta</span><h3>Serviços e custos por etapa</h3><p class="mute">Escolha ou digite os serviços de cada etapa.</p></div>` +
     d.stages.map((s, i) => { const opts = cat.filter(c => norm(c.stage) === norm(s.name)), dir = obStageDirect(s);
       const subs = obSubs(s), fcAll = !!(s.fc && s.fc.all); if (!subs && !fcAll && s._open && !s.items.length && !obLocked()) s.items.push(obBlankItem(s));
       return `<details class="card obstage" ${(s._open !== undefined ? s._open : s.items.length > 0) ? 'open' : ''} data-stage="${i}"><summary><span class="obsn">${String(i + 1).padStart(2, '0')}</span><b>${esc(s.name)}</b><span class="obsub obok" data-sum="st${i}">${obStageOk(s) ? '✓' : ''}</span></summary>
@@ -1281,7 +1282,7 @@ function obRefreshSums() {
 function obBreak() { const el = $('#obbreak'); if (el) el.innerHTML = ''; }   // aba Preço só tem o campo Custo final
 function obPlan(d) {   // início/duração de cada etapa (dias) e prazo total para a barra do cronograma
   let cur = 0; const rows = [];
-  d.stages.forEach((s, i) => { if (obStageDirect(s) <= 0) return; const dur = Math.max(0, Math.round(pn(s.dur))), ini = s.ini !== '' && s.ini != null ? Math.max(0, Math.round(pn(s.ini))) : cur; rows.push({ i, name: s.name, ini, dur }); cur = ini + dur; });
+  d.stages.forEach((s, i) => { if (!obStageOn(s)) return; const dur = Math.max(0, Math.round(pn(s.dur))), ini = s.ini !== '' && s.ini != null ? Math.max(0, Math.round(pn(s.ini))) : cur; rows.push({ i, name: s.name, ini, dur }); cur = ini + dur; });
   const end = Math.max(0, ...rows.map(r => r.ini + r.dur)); return { rows, total: Math.max(Math.round(pn(d.duration_days)) || 0, end) };
 }
 function obGantt() {
@@ -1293,7 +1294,7 @@ function obGantt() {
 function obIssues() {
   const d = S.ob.d, c = obCalc(d), pay = d.payment.schedule.reduce((a, x) => a + pn(x.pct), 0), L = [];
   L.push([!!d.client.name.trim(), 'Cliente informado']); L.push([!!d.obra.title.trim(), 'Título da obra informado']); L.push([!!d.valid_until, 'Validade da proposta definida']);
-  L.push([c.direct > 0, 'Ao menos um serviço com custo']); L.push([c.ok && c.price > 0, 'Custo final informado']); L.push([pn(d.duration_days) > 0, 'Prazo de execução informado']); L.push([Math.abs(pay - 100) < 0.01, `Pagamento fecha 100% (hoje: ${obPct(pay)})`]);
+  L.push([c.ok && c.price > 0, 'Custo final informado']); L.push([pn(d.duration_days) > 0, 'Prazo de execução informado']); L.push([Math.abs(pay - 100) < 0.01, `Pagamento fecha 100% (hoje: ${obPct(pay)})`]);
   return L;
 }
 function obReview() {
@@ -1423,7 +1424,7 @@ const alt = h => { let k = 0; return h.replace(/<section class="pg(?=[ "])/g, m 
 function obPdfHtml(row, d, model, cfg, logo) {
   obSyncClient(d);
   const C = cfg.company, c = obCalc(d), full = model === 'premium', plan = obPlan(d), num = row.number ? obNumV(row) : 'Rascunho', obra = d.obra, local = obra.local || '';
-  const stg = d.stages.map((s, i) => ({ s, i })).filter(x => obStageDirect(x.s) > 0), days = Math.round(pn(d.duration_days)) || plan.total;
+  const stg = d.stages.map((s, i) => ({ s, i })).filter(x => obStageOn(x.s)), days = Math.round(pn(d.duration_days)) || plan.total;
   const mark = logo ? `<img class="mk" src="${esc(cld(logo, 500))}" alt="Astell">` : `<span class="wm">ASTELL®<small>ENGENHARIA</small></span>`, small = logo ? `<img src="${esc(cld(logo, 300))}" alt="">` : '<b>ASTELL</b>';
   let pageNo = 2, secN = 0; const pages = [], foot = () => `<div class="pf"><span class="ft">${esc(C.name || 'Astell Engenharia')} · ${esc(num)}</span><span class="fg">${small}</span><span class="pn">${String(pageNo).padStart(2, '0')}</span></div>`;
   const page = (title, inner, k) => { pageNo++; const kk = k ? String(++secN).padStart(2, '0') : ''; return `<section class="pg"><div class="ph">${small}<span>PROPOSTA COMERCIAL · ${esc(num)}</span></div><h2>${kk ? `<i>${kk}</i> | ` : ''}${title}</h2>${inner}${foot()}</section>`; };
