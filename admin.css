@@ -495,3 +495,4 @@ body.nav-open header .menubtn{visibility:hidden;pointer-events:none}
 .obit.obpayrow{grid-template-columns:minmax(0,1fr) 84px 40px;gap:0 8px}
 .obit.obpayrow .s2{grid-column:auto}
 @media(max-width:700px){.obit.obpayrow{grid-template-columns:minmax(0,1fr) 84px 40px;gap:0 6px}.obit.obpayrow .s2{grid-column:auto}}
+.obdtot{display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(61,214,140,.08)}.obdtot span{color:var(--mute,#9fb0c3)}.obdtot b{color:#3dd68c;font-size:1.05rem}

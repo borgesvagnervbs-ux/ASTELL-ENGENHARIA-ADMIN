@@ -1182,7 +1182,7 @@ function obStepHtml() {
   if (o.step === 4) return `<div class="card obsec"><h3>Prazo de execução</h3><div class="obgrid"><label>Prazo total (dias) *<input data-ob="duration_days" inputmode="numeric" value="${esc(d.duration_days)}" placeholder="Ex.: 210"></label></div>
     <p class="mute">O prazo fica num único campo e é repetido em toda a proposta. Não inclui o desenvolvimento do projeto nem aprovações, salvo se informado nas exclusões.</p>
     <h3>Cronograma físico-financeiro</h3><p class="mute">Informe o início (dia da obra) e a duração de cada etapa. Se o início ficar em branco, a etapa começa quando a anterior termina.</p>
-    <div id="obstages">${d.stages.map((s, i) => obStageOn(s) ? `<div class="obit obsched"><b>${esc(s.name)}</b><label>Início (dia)<input data-ob="stages.${i}.ini" inputmode="numeric" value="${esc(s.ini)}"></label><label>Duração (dias)<input data-ob="stages.${i}.dur" inputmode="numeric" value="${esc(s.dur)}"></label></div>` : '').join('') || '<p class="empty">Informe serviços na etapa 3 para montar o cronograma.</p>'}</div><div id="obgantt"></div></div>
+    <div id="obstages">${d.stages.map((s, i) => obStageOn(s) ? `<div class="obit obsched"><b>${esc(s.name)}</b><label>Início (dia)<input data-ob="stages.${i}.ini" inputmode="numeric" value="${esc(s.ini)}"></label><label>Duração (dias)<input data-ob="stages.${i}.dur" inputmode="numeric" value="${esc(s.dur)}"></label></div>` : '').join('') || '<p class="empty">Informe serviços na etapa 3 para montar o cronograma.</p>'}</div><div id="obdiastot"></div><div id="obgantt"></div></div>
     <div class="card obsec"><h3>Condições de pagamento</h3><div class="obgrid"><label>Entrada (%)<input data-ob="payment.entry_pct" inputmode="decimal" value="${esc(d.payment.entry_pct)}"></label></div>
     <p class="mute">Cronograma de pagamento (a soma deve fechar 100%). O prazo de pagamento é diferente do prazo de execução, mas deve acompanhá-lo.</p>
     <div id="obpay">${obPayRows()}</div><button type="button" class="ghost2" data-obpayadd>+ Adicionar parcela / medição</button>
@@ -1286,7 +1286,8 @@ function obPlan(d) {   // início/duração de cada etapa (dias) e prazo total p
   const end = Math.max(0, ...rows.map(r => r.ini + r.dur)); return { rows, total: Math.max(Math.round(pn(d.duration_days)) || 0, end) };
 }
 function obGantt() {
-  const el = $('#obgantt'); if (!el) return; const d = S.ob.d, p = obPlan(d); if (!p.rows.length || !p.total) { el.innerHTML = ''; return; }
+  const el = $('#obgantt'); if (!el) return; const d = S.ob.d, p = obPlan(d);
+  const tt = $('#obdiastot'); if (tt) { const end = Math.max(0, ...p.rows.map(r => r.ini + r.dur)); tt.innerHTML = p.rows.length ? `<div class="obdtot"><span>Total de dias</span><b>${end} ${end === 1 ? 'dia' : 'dias'}</b></div>` : ''; } if (!p.rows.length || !p.total) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="obgantt">${p.rows.map(r => `<div class="ogr"><span>${esc(r.name)}</span><div class="ogt"><i style="left:${r.ini / p.total * 100}%;width:${Math.max(r.dur, 0) / p.total * 100}%"></i></div></div>`).join('')}<small class="mute">Escala: ${p.total} dias</small></div>`;
 }
 
